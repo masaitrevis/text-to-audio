@@ -2,12 +2,33 @@
 from array import array
 from bisect import bisect_right
 from functools import lru_cache
+import io
 import math
 import random
 import subprocess
 import tempfile
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from . import exports
+
+# Character design is chosen by the voice, direction by the host's seat.
+MALE = {'rms','awb','kal16','kal','am_michael','am_puck','am_fenrir','am_adam','bm_george'}
+FEMALE = {'slt','af_heart','af_bella','af_sarah','bf_emma'}
+
+
+def gender(voice):
+    if voice in MALE:
+        return 'Male'
+    if voice in FEMALE:
+        return 'Female'
+    raise ValueError('No presenter for this voice.')
+
+
+def cast(cfg):
+    voices = [cfg.get('voiceA','slt'),cfg.get('voiceB','rms')]
+    return tuple(gender(v)=='Male' for v in voices)
+
 
 INK = '#10132a'
 MINT = '#80f2ce'
@@ -52,12 +73,17 @@ def arc(cx,cy,rx,ry,start,end):
             for t in [math.radians(start+i*(end-start)/32) for i in range(33)]]
 
 
-@lru_cache(maxsize=2)
-def head_base(b):
+@lru_cache(maxsize=4)
+def head_base(b, seat):
     p = Pen(296,350,148,203)
     skin,light,shadow = ('#935133','#b46742','#622f2b') if b else ('#b66445','#d68255','#783631')
-    hair = '#211929'
-    if not b:
+    hair = '#211929' if b==seat else '#422537'
+    if b!=seat:
+        skin,light,shadow=('#ad5739','#cc744f','#76372d') if b else ('#85472f','#a85d40','#572c2b')
+    if not b and seat:
+        for x,y,r in [(-68,-84,57),(-15,-112,59),(42,-91,49),(-73,23,61),(-70,76,43)]:
+            p.oval(x,y,r,r,hair)
+    if not b and not seat:
         # High braided bun, copper edge light and hairline.
         for x,y,r in [(-58,-146,43),(-22,-145,49),(-84,-121,32),(-40,-171,24),(0,-151,28)]:
             p.oval(x,y,r,r,hair,'#532d38',2)
@@ -101,14 +127,14 @@ def head_base(b):
     p.box(-121,-41,52,91,21,INK)
     p.box(-116,-34,38,78,17,'#38435f')
     p.box(-111,-26,28,63,13,'#181e34')
-    p.line([(-104,-11),(-104,20)],ACCENT[b],4)
+    p.line([(-104,-11),(-104,20)],ACCENT[seat],4)
     return p.im
 
 
-@lru_cache(maxsize=96)
-def head(b, mouth, blink, raised, glance):
+@lru_cache(maxsize=128)
+def head(b, seat, mouth, blink, raised, glance):
     p = Pen(296,350,148,203)
-    p.im = head_base(b).copy()
+    p.im = head_base(b,seat).copy()
     p.d = ImageDraw.Draw(p.im)
     for x,rx in [(-14,16),(59,13)]:
         lift = 5 if raised else 0
@@ -121,10 +147,10 @@ def head(b, mouth, blink, raised, glance):
             p.oval(x+glance,2,4,6,INK)
             p.oval(x+glance+2,-1,2,2,WHITE)
             p.line(arc(x,2,rx+1,9,180,360),INK,3)
-        if b:
+        if seat:
             p.oval(x,4,rx+10,22,None,'#222336',4)
             p.line([(x-rx,-9),(x-rx+8,-11)],'#f5c29d',2)
-    if b:
+    if seat:
         p.line([(-71,-5),(-40,0)],INK,5)
         p.line([(11,0),(22,-2),(36,0)],INK,4)
     if not mouth:
@@ -139,13 +165,13 @@ def head(b, mouth, blink, raised, glance):
         if mouth > 1:
             p.oval(26,59+height-4,width*.58,3,'#e87871')
     result = p.finish()
-    return ImageOps.mirror(result) if b else result
+    return ImageOps.mirror(result) if seat else result
 
 
-@lru_cache(maxsize=2)
-def torso(b):
+@lru_cache(maxsize=4)
+def torso(b,seat):
     p = Pen(480,302,240,-50)
-    coat,shade,edge = ('#287275','#164650',MINT) if b else ('#da623d','#a03c34',GOLD)
+    coat,shade,edge = ('#287275','#164650',MINT) if seat else ('#da623d','#a03c34',GOLD)
     p.box(-177,81,303,255,72,'#16192e')
     p.poly([(-197,310),(-166,180),(-135,151),(-54,119),(40,112),
             (121,151),(153,184),(198,309)],coat)
@@ -171,11 +197,11 @@ def torso(b):
     # Sleeves and resting hands.
     p.oval(-78,284,112,38,shade)
     p.box(-155,247,168,62,29,coat)
-    p.box(-16,257,87,50,22,'#985135' if b else '#c16a48')
+    p.box(-16,257,87,50,22,'#985135' if seat else '#c16a48')
     for j in range(3):
         p.line([(32+j*10,276),(39+j*10,291)],'#743933',2)
     result=p.finish()
-    return ImageOps.mirror(result) if b else result
+    return ImageOps.mirror(result) if seat else result
 
 
 @lru_cache(maxsize=2)
@@ -284,8 +310,19 @@ def pose(t,b,active,energy):
     return mouth,blink,lift,glance,round(4*math.sin(phase*1.5)),round(nod)
 
 
+@lru_cache(maxsize=4)
+def portrait(male,seat):
+    image=Image.new('RGB',(300,340),INK)
+    paste(image,torso(male,seat),-90,225)
+    paste(image,head(male,seat,0,False,False,2),2,-6)
+    out=io.BytesIO()
+    image.resize((150,170),Image.Resampling.LANCZOS).save(out,'PNG')
+    return out.getvalue()
+
+
 class Scene:
     def __init__(self,cfg,vertical):
+        self.male=cast(cfg)
         self.vertical=vertical
         self.solo=cfg['mode']=='book'
         self.w,self.h=(720,1280) if vertical else (1280,720)
@@ -297,7 +334,7 @@ class Scene:
             self.base[b]=self.bg.copy()
             self.front[b]=Image.new('RGBA',(self.w,self.h))
             for actor,x in self.positions(b):
-                paste(self.base[b],torso(actor),x-240,self.desk-237)
+                paste(self.base[b],torso(self.male[actor],actor),x-240,self.desk-237)
                 paste(self.front[b],microphone(actor),x-345 if actor else x+65,self.desk-215)
             d=ImageDraw.Draw(self.front[b])
             y=self.desk
@@ -331,7 +368,7 @@ class Scene:
         for actor,x in self.positions(b):
             active=actor==b
             m,blink,lift,gaze,dx,dy=pose(t,actor,active,energy)
-            paste(im,head(actor,m,blink,lift,gaze),x-148+dx,self.desk-287-203+dy)
+            paste(im,head(self.male[actor],actor,m,blink,lift,gaze),x-148+dx,self.desk-287-203+dy)
         # Composite boom arms after the hosts, then light the speaking position.
         paste(im,self.front[b],0,0)
         for actor,x in self.positions(b):
@@ -364,18 +401,16 @@ def render(root,cfg,turns,start,length,name,vertical,check,update):
     size=57 if vertical else 74
     style=(f'FontName=DejaVu Sans,FontSize={size},PrimaryColour=&H00F1FAFF,'
            'Bold=1,Outline=0,Shadow=0,Alignment=10,MarginV=0,MarginL=8,MarginR=8')
-    scale='scale=1080:1920:flags=bicubic,' if vertical else ''
+    scale=exports.scale(vertical)
     graph=(f"color=c=0x11142b:s={panel}:r=25,subtitles={name}.srt:force_style='{style}'[sub];"
            f'[0:v]fps=25,format=yuv420p[scene];[scene][sub]overlay={pos}:shortest=1,'
-           f'{scale}format=yuv420p[out]')
+           f'{scale}[out]')
     audio=['-ss',str(start),'-t',str(length),'-i','episode.mp3']
     decoder=['ffmpeg','-v','error','-nostdin',*audio,'-ar','8000','-ac','1','-f','s16le','-']
     encoder=['ffmpeg','-y','-v','error','-f','rawvideo','-pix_fmt','rgb24',
              '-s',f'{scene.w}x{scene.h}','-r','25/2','-i','pipe:0',*audio,
              '-filter_complex_threads','2','-filter_complex',graph,'-map','[out]','-map','1:a',
-             '-c:v','libx264','-threads','3','-preset','veryfast','-crf','19','-g','50',
-             '-c:a','aac','-ar','48000','-ac','2','-b:a','160k','-movflags','+faststart',
-             '-t',str(length),name+'.tmp.mp4']
+             *exports.encoder(length,vertical),name+'.tmp.mp4']
     with tempfile.TemporaryFile() as log, \
             subprocess.Popen(decoder,cwd=root,stdout=subprocess.PIPE,stderr=log) as dec, \
             subprocess.Popen(encoder,cwd=root,stdin=subprocess.PIPE,stderr=log) as enc:
@@ -383,7 +418,7 @@ def render(root,cfg,turns,start,length,name,vertical,check,update):
             for i in range(count):
                 if i%12==0 and check:
                     check()
-                if i%125==0 and update:
+                if i%(25 if vertical else 125)==0 and update:
                     update(f'Animating presenters · {int(100*i/count)}%')
                 t=start+i*.08
                 speaker=turns[min(len(turns)-1,bisect_right(ends,t+.04))]['speaker']

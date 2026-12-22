@@ -10,12 +10,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import Response, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import books, writing, audio, media
+from . import books, writing, audio, media, presenters, exports, upgrade
 from .access import authorize
 
 ROOT = Path(os.getenv('STUDIO_DATA', 'projects')).resolve()
@@ -106,8 +106,16 @@ def home():
 @app.get('/api')
 def info():
     keys = sorted(ROOT.glob('*/job.json'),key=lambda x:x.stat().st_mtime,reverse=True)
-    return dict(voices=voices(), cloud=bool(os.getenv('OPENAI_API_KEY')),
+    return dict(voices=voices(),presenters={v:presenters.gender(v) for v in voices()},
+                localAI=bool(os.getenv('OLLAMA_URL') or not os.getenv('STUDIO_HOST')), cloud=bool(os.getenv('OPENAI_API_KEY')),
                 secured=bool(os.getenv('STUDIO_HOST')), projects=[dict(id=p.parent.name,title=read(p)['title']) for p in keys])
+
+
+@app.get('/api/presenter/{voice}/{seat}')
+def portrait(voice: str, seat: Literal['A','B']):
+    if voice not in voices():
+        raise HTTPException(404)
+    return Response(presenters.portrait(presenters.gender(voice)=='Male',int(seat=='B')),media_type='image/png')
 
 
 @app.get('/api/voice/{voice}')
@@ -148,6 +156,8 @@ def create(title:str=Form(...,max_length=100), mode:str=Form(...),
         raise HTTPException(400,'Check the title, format and voices.')
     if mode!='book' and voiceA==voiceB:
         raise HTTPException(400,'Choose a different voice for each host.')
+    if mode=='ollama' and os.getenv('STUDIO_HOST') and not os.getenv('OLLAMA_URL'):
+        raise HTTPException(400,'Local discussion is unavailable. Choose Reading room.')
     if (mode=='openai' or art) and not os.getenv('OPENAI_API_KEY'):
         raise HTTPException(400,'Set OPENAI_API_KEY or choose local options.')
     if not book and not text.strip():
@@ -175,6 +185,7 @@ def create(title:str=Form(...,max_length=100), mode:str=Form(...),
 
 def outputs(root):
     names = ['script.txt','episode.mp3','cover.png','episode.srt','timeline.json','episode.mp4','episode-hosts.mp4','episode-hosts.srt']
+    names += ['episode.original.mp4','episode-hosts.original.mp4','thumbnail.jpg']
     names += sorted(p.name for p in root.glob('clip-*') if p.suffix in ('.mp4','.srt') and '.tmp.' not in p.name)
     return [n for n in names if (root/n).exists()]
 
@@ -188,18 +199,21 @@ def project(key:str):
             state = dict(state='error',message='Interrupted. Retry to reuse cached work.')
         if root in active:
             state['state']='busy'
-        result = dict(**state,config=read(root/'job.json'),files=outputs(root),id=key)
+        result = dict(**state,config=read(root/'job.json'),files=outputs(root),id=key,
+                      upgrade=upgrade.progress(root))
+        result['checks']={n:info for n in result['files'] if n.endswith(('.mp4','.mp3'))
+                          and (info:=exports.checked(root/n,result['config']))}
     if (root/'timeline.json').exists():
         result['duration'] = read(root/'timeline.json')[-1]['end']
     return result
 
 
 @app.get('/files/{key}/{name}')
-def files(key:str,name:str):
+def files(key:str,name:str,download:bool=False):
     root = folder(key)
     if name not in outputs(root):
         raise HTTPException(404)
-    return FileResponse(root/name)
+    return FileResponse(root/name,filename=name if download else None)
 
 
 @app.post('/api/projects/{key}/retry')
@@ -236,7 +250,9 @@ def render(key:str, options:Render):
             segments = read(root/'timeline.json')
         writing.save(root/'episode.srt',media.captions(segments,0,segments[-1]['end'],cfg['mode']!='book'))
         update('Creating cover art')
-        media.cover(root,cfg)
+        if not (root/'cover.png').exists():
+            media.cover(root,cfg)
+        media.thumbnail(root,cfg)
         if options.video:
             update('Rendering widescreen video')
             media.video(root,cfg,segments,check=check,style=options.style,update=update)
@@ -288,6 +304,8 @@ class Cut(BaseModel):
 def clip(key:str, cut:Cut):
     root = folder(key)
     def task(update,check):
+        if not (root/'timeline.json').exists() or not (root/'episode.mp3').exists():
+            raise ValueError('Record the episode before exporting clips.')
         update('Rendering vertical clip')
         output = media.video(root,read(root/'job.json'),read(root/'timeline.json'),cut.start,cut.length,check,style=cut.style,update=update)
         return 'Ready: '+output

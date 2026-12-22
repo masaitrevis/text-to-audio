@@ -85,9 +85,16 @@ class StudioTest(unittest.TestCase):
         self.client.post(url+'/render',json={'script':script,'video':True}).raise_for_status()
         state=self.wait(url)
         self.assertIn('episode.mp4',state['files'])
+        self.assertIn('thumbnail.jpg',state['files'])
+        self.assertEqual(state['checks']['episode.mp4']['width'],1920)
+        self.assertEqual(state['checks']['episode.mp3']['audio'],'mp3')
+        self.assertEqual(self.client.get('/api/presenter/rms/A').headers['content-type'],'image/png')
+        self.assertEqual(self.client.get('/api/presenter/unknown/A').status_code,404)
+        self.assertIn('attachment',self.client.get(base+'episode.mp4?download=true').headers['content-disposition'])
+        self.assertNotIn('content-disposition',self.client.get(base+'episode.mp4').headers)
         self.client.post(url+'/clip',json={'start':1,'length':3}).raise_for_status()
         state=self.wait(url)
-        for name,dims in [('episode.mp4',(1280,720)),('clip-1000-3000.mp4',(1080,1920))]:
+        for name,dims in [('episode.mp4',(1920,1080)),('clip-1000-3000.mp4',(1080,1920))]:
             self.assertIn(name,state['files'])
             streams=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams',
                 '-of','json',str(self.root/key/name)]))['streams']

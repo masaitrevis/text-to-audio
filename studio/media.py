@@ -10,7 +10,8 @@ from pathlib import Path
 import httpx
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from .audio import duration, ff
+from . import exports
+from .audio import ff
 from .writing import api_key, save
 
 INK = '#11142b'
@@ -86,6 +87,15 @@ def backdrop(root, vertical):
     return im
 
 
+def thumbnail(root,cfg):
+    from .presenters import Scene
+    image=Scene(cfg,False).frame(1.2,'A',.38)
+    draw=ImageDraw.Draw(image)
+    title_block(draw,cfg['title'],60,593,1160,112,50)
+    image.save(root/'thumbnail.tmp.jpg',quality=93,optimize=True)
+    (root/'thumbnail.tmp.jpg').replace(root/'thumbnail.jpg')
+
+
 def stamp(seconds):
     h, rem = divmod(round(seconds*1000),3600000)
     m, rem = divmod(rem,60000)
@@ -118,11 +128,13 @@ def video(root, cfg, segments, start=0, length=None, check=None, style="cover", 
     if vertical and not (0 <= start < total and 3 <= length <= 90 and start+length <= total+.02):
         raise ValueError('Choose 3 to 90 seconds inside the recording.')
     length = length or total
+    if length>43199.9:
+        raise ValueError('Keep each video under 12 hours. Split the book into volumes.')
     name = f'clip-{round(start*1000)}-{round(length*1000)}' if vertical else 'episode'
     if style == 'hosts':
         name += '-hosts'
     path = root/(name+'.mp4')
-    if path.exists():
+    if path.exists() and exports.checked(path,cfg):
         return path.name
     save(root/(name+'.srt'), captions(segments,start,start+length,cfg['mode']!='book'))
     if style == 'hosts':
@@ -143,14 +155,18 @@ def video(root, cfg, segments, start=0, length=None, check=None, style="cover", 
         graph = (f'[1:a]aresample=48000,showwaves=s={wave}:mode=cline:rate=25:colors=0xa3f6d0:scale=lin[w];'
                  f'[0:v][w]overlay={xy}:shortest=1[art];'
                  f"color=c=0x11142b:s={panel}:r=25,subtitles={name}.srt:force_style='{style}'[words];"
-                 f'[art][words]overlay={pos}:shortest=1,format=yuv420p[v]')
+                 f'[art][words]overlay={pos}:shortest=1,{exports.scale(vertical)}[v]')
         ff(root, '-loop','1','-framerate','25','-i',bg,'-ss',f'{start:.3f}','-t',f'{length:.3f}',
            '-i','episode.mp3','-filter_complex_threads','2','-filter_complex',graph,'-map','[v]',
-           '-map','1:a','-c:v','libx264','-threads','4','-preset','veryfast','-tune','stillimage',
-           '-crf','20','-g','50','-c:a','aac','-b:a','160k','-ac','2','-ar','48000',
-           '-movflags','+faststart','-t',f'{length:.3f}',name+'.tmp.mp4',check=check)
+           '-map','1:a',*exports.encoder(length,vertical),name+'.tmp.mp4',check=check)
     temp = root/(name+'.tmp.mp4')
-    if abs(duration(temp)-length) > .25:
-        raise RuntimeError('Unexpected video length.')
+    report=exports.inspect(temp,length,vertical)
+    if check:
+        check()
+    if path.exists():
+        original=root/(name+'.original.mp4')
+        if not original.exists():
+            original.hardlink_to(path)
     temp.replace(path)
+    exports.remember(path,cfg,report)
     return path.name

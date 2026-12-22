@@ -5,6 +5,7 @@ import wave
 
 import httpx
 
+from . import exports
 from .writing import cache_key, NEURAL, parse, save, VOICES
 
 
@@ -126,12 +127,11 @@ def record(root, cfg, script, update, check):
     ff(root, '-f','concat','-safe','1','-i','tracks.txt','-af',','.join(filters),
        '-ar','48000','-ac','1','-c:a','libmp3lame','-b:a','128k',
        '-metadata','title='+cfg['title'],'master.tmp.mp3',check=check)
-    length = duration(root/'master.tmp.mp3')
-    if abs(length-target) > .2:
-        raise RuntimeError('Unexpected audio duration. Check the source and retry.')
+    report=exports.inspect(root/'master.tmp.mp3',target)
     for s in segments:
         s['start'] /= speed
         s['end'] /= speed
     (root/'master.tmp.mp3').replace(root/'episode.mp3')
+    exports.remember(root/'episode.mp3',cfg,report)
     save(root/'timeline.json',json.dumps(segments, ensure_ascii=False))
     return segments
