@@ -22,6 +22,10 @@ class StudioTests(unittest.TestCase):
                 for path in ('/api','/web/app.js','/files/xyz/script.txt','/api/voice/slt'):
                     self.assertEqual(client.get(path).status_code,401)
                 pw=secrets.token_urlsafe(24)
+                for origin in ('null', 'https://wrong.test'):
+                    result=client.post('/login',headers={'Origin':origin},data=dict(code=code,password=pw))
+                    self.assertEqual(result.status_code,403)
+                    self.assertFalse((root/'.owner').exists())
                 self.assertEqual(client.post('/login',data=dict(code='invalid',password=pw)).status_code,401)
                 self.assertEqual(client.post('/login',data=dict(code=code,password=pw)).status_code,200)
                 self.assertNotIn(pw,(root/'.owner').read_text())

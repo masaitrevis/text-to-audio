@@ -31,7 +31,10 @@ def form(first, error=''):
     label = 'New password · 12 characters or more' if first else 'Password'
     auto = 'new-password' if first else 'current-password'
     submit = 'Activate studio' if first else 'Sign in'
+    # The proxy sends no-referrer, which can turn the Origin of a form POST
+    # into "null". Supply a referrer only within this origin on this page.
     body = f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="referrer" content="same-origin">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Sign in · NextBotics Book Studio</title>
     <style>body{{background:#142921;color:#152922;margin:0;display:grid;place-items:center;
