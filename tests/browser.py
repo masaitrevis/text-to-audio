@@ -9,7 +9,7 @@ with sync_playwright() as p:
     page.on('pageerror',lambda exc: errors.append(str(exc)))
     page.goto('http://127.0.0.1:8080/')
     page.locator('#voiceA option').first.wait_for(state='attached')
-    page.locator('summary').click()
+    page.locator('#paste summary').click()
     page.locator('#sample').click()
     assert page.locator('#skipFront').is_checked()
     text=page.locator('#text').input_value()
