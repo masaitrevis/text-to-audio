@@ -1,0 +1,187 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const show = (id, visible) => { $(id).hidden = !visible; };
+let id, timer, last, current, pending = false;
+const project = () => '/api/projects/' + id;
+const file = name => '/files/' + id + '/' + name;
+const names = {slt:'SLT · US',rms:'RMS · US',awb:'AWB · Scottish',kal16:'Kal · 16 kHz',kal:'Kal · 8 kHz'};
+const descriptions = {
+  book:'Read the complete text in order, at its natural length. No time limit.',
+  reading:'Two voices alternate between passages selected across the book. No AI account needed.',
+  ollama:'A two-host discussion using your local Ollama model. Start Ollama before drafting.',
+  openai:'A two-host discussion. The book is sent to OpenAI for analysis and scripting. API charges apply.'
+};
+function notice(message=''){
+  $('notice').textContent = message;
+  show('notice',!!message);
+  if(message) $('notice').scrollIntoView({block:'nearest'});
+}
+async function api(url, options={}){
+  const result = await fetch(url,{...options,headers:{'X-Studio':'1',...options.headers}});
+  if(!result.ok){
+    const detail = (await result.json().catch(()=>({}))).detail;
+    throw new Error(Array.isArray(detail)?detail[0].msg:detail || 'Request failed. Check the local server.');
+  }
+  return result.json();
+}
+function choices(){
+  const mode = $('mode').value, art = $('art').value==='true';
+  show('second',mode!=='book');
+  show('minutesLabel',mode!=='book');
+  $('description').textContent=descriptions[mode];
+  $('role').textContent=mode==='book'?'Narrator':'Host A';
+  show('direction',art);
+  $('artInfo').textContent=art?'OpenAI receives the title and art direction. Image generation incurs API charges.':'Square cover art and waveform videos. Add an OpenAI API key on the server to enable AI covers.';
+}
+async function library(){
+  const data = await api('/api');
+  $('library').replaceChildren(new Option('My projects',''),...data.projects.map(p=>new Option(p.title,p.id)));
+  $('library').value=id||'';
+  $('cloud').disabled=$('aiArt').disabled=!data.cloud;
+  if(!$('voiceA').options.length){
+    for(const key of ['voiceA','voiceB']){
+      for(const v of data.voices) $(key).add(new Option(names[v]||v+' · Kokoro',v));
+    }
+    $('voiceB').value='rms';
+  }
+  choices();
+}
+function count(){
+  $('wordcount').textContent=($('script').value.match(/\S+/g)||[]).length.toLocaleString()+' words';
+}
+function clock(t){
+  return [Math.floor(t/3600), Math.floor(t/60)%60, Math.floor(t)%60].map(x=>String(x).padStart(2,'0')).join(':');
+}
+async function media(job){
+  const available = n=>job.files.includes(n);
+  const labels={'episode.mp3':'Podcast audio · MP3','cover.png':'Square cover · PNG','episode.mp4':'Widescreen video · MP4','script.txt':'Script · TXT','episode.srt':'Captions · SRT','timeline.json':'Speech timeline · JSON'};
+  $('downloads').replaceChildren(...job.files.map(name=>{
+    const a=document.createElement('a');
+    a.href=file(name); a.download=name;
+    a.textContent=labels[name] || name;
+    return a;
+  }));
+  show('empty',!job.files.length);
+  show('player',available('episode.mp3'));
+  show('cover',available('cover.png'));
+  if(available('cover.png')) $('cover').src=file('cover.png');
+  const reel=job.files.find(x=>job.message.endsWith(x) && x.endsWith('.mp4')) ||
+    job.files.filter(x=>x.startsWith('clip-') && x.endsWith('.mp4')).pop();
+  show('reel',!!reel);
+  if(reel) $('reel').src=file(reel);
+  const canClip=available('cover.png')&&available('episode.mp3')&&job.duration>=3;
+  show('clips',canClip);
+  if(available('episode.mp3')) $('player').src=file('episode.mp3');
+  if(!canClip) return;
+  const turns=await api(file('timeline.json'));
+  if(job.id!==id)return;
+  $('offset').max=Math.floor(job.duration-3);
+  $('length').value=Math.min(30,Math.floor(job.duration));
+  $('offset').value=0;
+  $('suggestions').replaceChildren();
+  const points = new Set();
+  for(const f of [0,.33,.66]){
+    const s=turns.find(t=>t.start>=job.duration*f && t.start+Number($('length').value)<=job.duration);
+    if(!s || points.has(s.start)) continue;
+    points.add(s.start);
+    const b=document.createElement('button');
+    b.textContent='▶ '+clock(s.start); b.title=s.text.slice(0,120);
+    b.onclick=()=>{$('offset').value=Math.floor(s.start*10)/10; $('player').currentTime=s.start; $('player').play().catch(e=>notice(e.message));};
+    $('suggestions').append(b);
+  }
+}
+async function poll(){
+  clearTimeout(timer);
+  const key=id;
+  try{
+    const job=await api(project());
+    if(id!==key)return;
+    current=job;
+    const busy=job.state==='busy', cfg=job.config, draft=job.files.includes('script.txt');
+    $('heading').textContent=cfg.title;
+    $('summary').textContent=cfg.mode.toUpperCase()+'   /   '+(job.duration?clock(job.duration):cfg.mode==='book'?'FULL BOOK':cfg.minutes+' MIN');
+    $('status').textContent=job.message;
+    show('progress',busy); show('stop',busy); show('delete',!busy);
+    show('retry',!draft&&!busy); show('draft',draft&&!busy);show('exports',!busy);
+    show('clips',false);
+    $('status').setAttribute('role',job.state==='error'?'alert':'status');
+    if(busy){timer=setTimeout(poll,1300);return;}
+    if(draft){
+      last=await (await fetch(file('script.txt'))).text();
+      if(id!==key)return;
+      $('script').value=last; count();
+      $('directions').textContent=cfg.mode==='book'?'Check the extracted text. Remove unwanted page numbers or headers.':'One turn per line, starting with A: or B:. Aim for about '+(155*cfg.minutes).toLocaleString()+' words. Check the discussion against the book.';
+      $('video').checked=job.files.includes('episode.mp4');
+      $('render').textContent=job.duration?'Render / add video →':'Record episode →';
+    }
+    await media(job);
+  }catch(e){notice(e.message);}
+}
+async function openProject(key){
+  clearTimeout(timer); notice(); id=key; current=null; last='';
+  for(const el of ['preview','reel','player']) { $(el).pause(); $(el).removeAttribute('src'); }
+  show('start',!key); show('workspace',!!key);
+  if(!key){location.href='/';return;}
+  for(const el of ['draft','exports','clips','retry','delete','stop'])show(el,false);
+  $('status').textContent='Opening project…';$('heading').textContent='';$('summary').textContent='';
+  location.hash=key;window.scrollTo(0,0);
+  await library(); await poll();
+}
+async function action(route,body,method='POST'){
+  if(pending)return;
+  pending=true;notice();clearTimeout(timer);
+  try{
+    const result=await api(project()+route,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(result.deleted){location.href='/';return;}
+    window.scrollTo(0,0);
+    await poll();
+  }catch(e){notice(e.message);}
+  finally{pending=false;}
+}
+$('mode').onchange=$('art').onchange=choices;
+$('script').oninput=count;
+$('library').onchange=()=>{if($('library').value)openProject($('library').value).catch(e=>notice(e.message));};
+$('new').onclick=()=>location.href='/';
+$('book').onchange=()=>{
+  const src=$('book').files[0];
+  $('fileLabel').textContent=src?src.name:'Drop a book or browse files';
+  if(src){$('text').value='';$('title').value=src.name.replace(/\.[^.]+$/,'').slice(0,100);}
+};
+$('text').oninput=()=>{if($('text').value){$('book').value='';$('book').onchange();}};
+$('sample').onclick=()=>{
+  $('title').value='The last train';
+  $('text').value='At dawn, Nia opened the train window. Beyond the hills, the sea had turned silver. In her pocket was a map, folded so many times the paper felt like cloth. Her grandfather had marked a route in blue ink. It ended at a station that no longer appeared on any timetable. As the train slowed, she heard the conductor call its name.';
+  $('text').oninput();$('mode').value='book';choices();
+};
+for(const b of document.querySelectorAll('[data-voice]')) b.onclick=async()=>{
+  try{
+    const player=$('preview'); player.src='/api/voice/'+$(b.dataset.voice).value;show('preview',true);
+    await player.play();
+  }catch{notice('Voice preview unavailable. Check FFmpeg or the Kokoro service.');}
+};
+$('setup').onsubmit=async e=>{
+  e.preventDefault(); notice();$('submit').disabled=true;
+  try{
+    const data=new FormData(e.target);
+    if(!$('book').files.length)data.delete('book');
+    const job=await api('/api/projects',{method:'POST',body:data});
+    await openProject(job.id);
+  }catch(e){notice(e.message);}
+  finally{$('submit').disabled=false;}
+};
+$('render').onclick=()=>{
+  if(current.duration && last!==$('script').value && !confirm('Changing the script replaces the previous recording and clips. Continue?'))return;
+  action('/render',{script:$('script').value,video:$('video').checked});
+};
+$('mark').onclick=()=>{$('offset').value=Math.floor($('player').currentTime*10)/10;};
+$('clip').onclick=()=>{
+  const start=Number($('offset').value),length=Number($('length').value);
+  if(start<0||length<3||length>90||start+length>current.duration+.01)return notice('Choose 3–90 seconds inside the recording.');
+  if(last!==$('script').value)return notice('Record the edited script before cutting a clip.');
+  $('player').pause();action('/clip',{start,length});
+};
+$('retry').onclick=()=>action('/retry');
+$('stop').onclick=()=>action('/stop');
+$('delete').onclick=()=>{if(confirm('Delete this local project, source and all its exports?'))action('',undefined,'DELETE');};
+const initial=location.hash.slice(1);
+(/^[a-f0-9]{32}$/.test(initial)?openProject(initial):library()).catch(e=>notice(e.message));

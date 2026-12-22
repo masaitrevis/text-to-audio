@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Book Studio · NextBotics</title>
+<link rel="stylesheet" href="/web/style.css">
+<script defer src="/web/app.js"></script>
+</head>
+<body>
+<header><nav>
+  <a class="brand" href="/"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#b4f6c6"/><path d="M8 15v6m5-12v18m5-14v10m5-13v16m5-12v8" fill="none" stroke="#17221d" stroke-width="3" stroke-linecap="round"/></svg>NextBotics <span>Book Studio</span></a>
+  <div class="controls"><select id="library" aria-label="Open a saved project"><option value="">My projects</option></select><button id="new" type="button">+ New</button></div>
+</nav></header>
+<main>
+<div id="notice" role="alert" hidden></div>
+<section id="start">
+  <div class="intro"><div><p class="eyebrow">THE RECORDING DESK</p><h1>From page to podcast.</h1>
+  <p>Bring a book. Choose your voices. Review the script before recording.</p></div><div class="record" aria-hidden="true"></div></div>
+  <form id="setup">
+  <div class="col">
+    <section class="card">
+      <h2><b>01</b> Source book</h2>
+      <label id="drop" for="book">
+        <svg viewBox="0 0 32 32" width="37" height="37" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20v7h24v-7M16 22V4m-8 8 8-8 8 8"/></svg>
+        <strong id="fileLabel">Drop a book or browse files</strong>
+        <small>PDF · EPUB · DOCX · TXT · MD &nbsp; / &nbsp; 100 MB</small>
+        <input type="file" id="book" name="book" accept=".txt,.md,.epub,.docx,.pdf">
+      </label>
+      <details id="paste"><summary>Or paste text</summary>
+        <textarea name="text" id="text" rows="6" placeholder="Paste a chapter or a complete book…"></textarea>
+        <button type="button" id="sample" class="subtle">Try a sample passage</button>
+      </details>
+      <label>Episode title<input name="title" id="title" placeholder="Name your recording" maxlength="100" required></label>
+    </section>
+    <section class="card">
+      <h2><b>02</b> Format</h2>
+      <label>Production style<select name="mode" id="mode">
+        <option value="book">Audiobook · full narration</option>
+        <option value="reading">Reading room · two voices</option>
+        <option value="ollama">AI discussion · Ollama</option>
+        <option value="openai" id="cloud">AI discussion · OpenAI</option>
+      </select></label>
+      <p id="description" class="hint"></p>
+      <label id="minutesLabel" hidden>Episode length<select id="minutes" name="minutes">
+        <option value="1">1 minute · test</option><option value="5">5 minutes</option>
+        <option value="15">15 minutes</option><option value="30">30 minutes</option><option selected value="60">60 minutes</option>
+      </select></label>
+    </section>
+  </div>
+  <div class="col">
+    <section class="card">
+      <h2><b>03</b> Voice cast</h2>
+      <div class="voice"><label><span id="role">Narrator</span><select id="voiceA" name="voiceA"></select></label><button type="button" data-voice="voiceA">▶ Listen</button></div>
+      <div class="voice" id="second" hidden><label>Host B<select id="voiceB" name="voiceB"></select></label><button type="button" data-voice="voiceB">▶ Listen</button></div>
+      <audio id="preview" controls hidden></audio>
+      <p class="hint">English voices. Built-in speech works offline. Connect Kokoro for neural voices.</p>
+    </section>
+    <section class="card">
+      <h2><b>04</b> Visual identity</h2>
+      <label>Cover design<select id="art" name="art"><option value="false">Studio artwork · local</option><option id="aiArt" value="true">AI cover · OpenAI</option></select></label>
+      <label id="direction" hidden>Art direction<textarea name="prompt" rows="3" maxlength="450" placeholder="A radio tower above Nairobi at dawn…"></textarea></label>
+      <p class="hint" id="artInfo"></p>
+    </section>
+    <div class="action"><button class="primary" id="submit">Prepare script <span>→</span></button>
+    <p class="hint">Use material you have permission to adapt. Check your script and disclose synthetic voices before publishing.</p></div>
+  </div>
+  </form>
+</section>
+<section id="workspace" hidden>
+  <div class="intro"><div><p class="eyebrow" id="summary"></p><h1 id="heading"></h1><p role="status" id="status"></p></div>
+    <div class="controls"><button id="stop">Stop</button><button id="retry" hidden>Retry</button><button id="delete">Delete</button></div></div>
+  <div class="workspace">
+    <div class="col">
+      <section class="card" id="draft" hidden>
+        <h2>Script <small id="wordcount"></small></h2>
+        <p class="hint" id="directions"></p>
+        <textarea id="script" rows="15" spellcheck="false" aria-label="Editable script"></textarea>
+        <label class="toggle"><input type="checkbox" id="video"> Include YouTube video · 1280 × 720</label>
+        <button class="primary" id="render">Record episode <span>→</span></button>
+        <p class="hint">Video takes longer. You can add it later using the saved audio.</p>
+      </section>
+      <section id="progress" class="card" hidden><progress></progress><p>Work continues while the local server is running. You can return through My projects.</p></section>
+    </div>
+    <div class="col">
+      <section class="card" id="exports"><h2>Exports</h2>
+        <p id="empty">Your audio, artwork, captions and video will appear here.</p>
+        <img id="cover" hidden alt="Episode cover"><audio id="player" controls hidden></audio>
+        <div id="downloads"></div>
+      </section>
+      <section id="clips" class="card" hidden>
+        <h2>Social clips</h2><p>Vertical MP4 · 1080 × 1920 · embedded captions</p>
+        <div id="suggestions" class="controls"></div>
+        <div class="controls"><label>Start in seconds<input type="number" id="offset" step="0.1" min="0" value="0"></label>
+        <label>Length in seconds<input type="number" id="length" min="3" max="90" value="30"></label></div>
+        <button class="subtle" id="mark">Use player position</button>
+        <button id="clip" class="primary">Export clip <span>↗</span></button>
+        <video id="reel" controls playsinline hidden></video>
+      </section>
+    </div>
+  </div>
+</section>
+</main>
+</body></html>

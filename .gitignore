@@ -1,0 +1,15 @@
+projects/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.wav
+*.mp3
+*.mp4
+*.pdf
+*.epub
+*.docx
+*.srt

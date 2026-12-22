@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!studio/
+!studio/**
+**/__pycache__

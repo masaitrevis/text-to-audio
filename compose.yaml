@@ -1,0 +1,18 @@
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - recordings:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      OLLAMA_URL: "${OLLAMA_URL:-http://host.docker.internal:11434}"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen3:8b}"
+      KOKORO_URL: "${KOKORO_URL:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_TEXT_MODEL: "${OPENAI_TEXT_MODEL:-gpt-4.1-mini}"
+      OPENAI_IMAGE_MODEL: "${OPENAI_IMAGE_MODEL:-gpt-image-2.5-flare}"
+volumes:
+  recordings:
