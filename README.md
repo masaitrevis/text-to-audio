@@ -21,11 +21,28 @@ For a quick test, open **Or paste text**, select **Try a sample passage** and cl
 ## Make a 60-minute podcast
 
 1. Select a book you have permission to adapt. Use a text-based PDF, EPUB, DOCX, Markdown or UTF-8 text file. The upload limit is 100 MB and the extracted text limit is 6 million characters. Scan-only PDFs need OCR first. Check column order, tables, footers and headers manually.
-2. Pick **Reading room** for two voices reading selected passages across the book. Choose **AI discussion** for hosts discussing the material in their own words. **Audiobook** reads the entire extracted text at its natural length.
+2. Pick **Reading room** for two voices reading selected passages across the book. Choose **AI discussion** for hosts discussing the material in their own words. **Audiobook** reads your reviewed script at its natural length.
 3. Choose 60 minutes, two different voices and a cover style. Preview the voices. AI discussions process long books in sections, condense the notes and write the episode in segments. Generation time and cost grow with book size. Start with a short chapter and a one-minute target.
 4. Review every line for accuracy, omissions and pronunciation. A podcast script uses one turn per line beginning with `A:` or `B:`. You can also replace the draft with your own two-host script.
 5. Record. For a one-hour episode the plan aims for roughly 9,300 words. The renderer measures actual speech and adjusts tempo. If a substantial rewrite is needed it suggests a revised word count. It does not loop the source to fill an hour. MP3 encoder delay can add a fraction of a second.
 6. Play the audio, choose a suggested turn or mark the current player position. Adjust the start and length and export as many 3–90 second videos as you like. Suggestions are spaced speech boundaries, not AI rankings. Review the first and last words and approximate captions before posting.
+
+## Choose the opening
+
+**Skip preface and other front matter** is on by default for new imports. The studio looks for English front matter followed by a recognizable first chapter, part, book, prologue or introduction before passage selection or AI scripting. Unclear openings remain available for review. Turn it off before import to keep the preface. Check the first lines of the draft, especially in PDFs. In an audiobook draft, put the cursor before the first word and select **Start at cursor** to trim the opening manually.
+
+The reader skips punctuation-only lines, decorative breaks and explicit page labels. It keeps sentence punctuation for phrasing, along with decimals and abbreviations. The uploaded file stays intact. Existing audio is unchanged. To apply automatic opening detection to older projects, re-import the source.
+
+## Self-hosted neural voices
+
+Run these commands from the repository root. The setup script checks model hashes in the sibling directory `../voice-models`. The voice service runs on CPU on an internal Docker network.
+
+~~~sh
+sh voices/setup.sh
+docker compose -f compose.yaml -f compose.neural.yaml up -d --build
+~~~
+
+On a VPS, append `-f compose.neural.yaml` after `-f compose.vps.yaml` in the existing Compose command. Keep both files in subsequent updates. Heart and Michael are the default pair with neural speech enabled. Try **Storytelling** for a slower audiobook, **Conversational** for dialogue or **Energetic** for a faster pace. Use **Record a new voice take** to record an edited script or a new cast in a separate project. It reuses available cover art and leaves prior recordings and clips intact.
 
 ## Output files
 
@@ -46,7 +63,7 @@ For Compose, copy `.env.example` to `.env` and set only the values you want. Rec
 | Feature | Setup | Data sent |
 | --- | --- | --- |
 | Local discussion | Run [Ollama](https://ollama.com/) and set `OLLAMA_MODEL` to the exact installed name from `ollama list`. The default is `qwen3:8b`. | Book sections and notes to your Ollama server |
-| Neural voices | Run [Kokoro FastAPI](https://github.com/remsky/Kokoro-FastAPI) and set `KOKORO_URL` to its base URL without /v1. Six additional English presets appear. | Selected spoken lines to that server |
+| Neural voices | Run [Kokoro FastAPI](https://github.com/remsky/Kokoro-FastAPI) and set `KOKORO_URL` to its base URL without /v1. Additional English presets appear. | Selected spoken lines to that server |
 | Cloud discussion | Set `OPENAI_API_KEY` and choose OpenAI. Override `OPENAI_TEXT_MODEL` if needed. | Book sections, notes and title to the [OpenAI API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) |
 | AI cover | Set the same API key and select AI cover. Override `OPENAI_IMAGE_MODEL` if needed. | Title and art direction to the [Image API](https://developers.openai.com/api/docs/guides/image-generation) |
 

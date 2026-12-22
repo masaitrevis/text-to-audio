@@ -30,6 +30,8 @@
         <textarea name="text" id="text" rows="6" placeholder="Paste a chapter or a complete book…"></textarea>
         <button type="button" id="sample" class="subtle">Try a sample passage</button>
       </details>
+      <label class="toggle"><input type="checkbox" id="skipFront" checked> Skip preface and other front matter</label>
+      <p class="hint">Starts at a clear prologue, introduction or first chapter. Unclear openings stay in the draft for review.</p>
       <label>Episode title<input name="title" id="title" placeholder="Name your recording" maxlength="100" required></label>
     </section>
     <section class="card">
@@ -52,8 +54,13 @@
       <h2><b>03</b> Voice cast</h2>
       <div class="voice"><label><span id="role">Narrator</span><select id="voiceA" name="voiceA"></select></label><button type="button" data-voice="voiceA">▶ Listen</button></div>
       <div class="voice" id="second" hidden><label>Host B<select id="voiceB" name="voiceB"></select></label><button type="button" data-voice="voiceB">▶ Listen</button></div>
+      <label id="deliveryLabel">Neural delivery<select name="delivery" id="delivery">
+        <option value="conversation">Conversational</option>
+        <option value="story" selected>Storytelling · slower</option>
+        <option value="energy">Energetic · faster</option>
+      </select></label>
       <audio id="preview" controls hidden></audio>
-      <p class="hint">English voices. Built-in speech works offline. Connect Kokoro for neural voices.</p>
+      <p class="hint">English voices. Delivery styles apply to neural voices only.</p>
     </section>
     <section class="card">
       <h2><b>04</b> Visual identity</h2>
@@ -75,6 +82,7 @@
         <h2>Script <small id="wordcount"></small></h2>
         <p class="hint" id="directions"></p>
         <textarea id="script" rows="15" spellcheck="false" aria-label="Editable script"></textarea>
+        <button id="trim" class="subtle">Start at cursor</button>
         <label>Video style<select id="style">
           <option value="hosts">Animated presenters</option>
           <option value="cover">Cover &amp; waveform</option>
@@ -82,6 +90,14 @@
         <p class="hint" id="styleInfo"></p>
         <label class="toggle"><input type="checkbox" id="video"> Include YouTube video · 1280 × 720</label>
         <button class="primary" id="render">Record episode <span>→</span></button>
+        <details id="retake">
+          <summary>Record a new voice take</summary>
+          <p class="hint">Save the current script and new recording as a separate project. Your original audio and clips stay intact.</p>
+          <label><span id="takeRole">Narrator</span><select id="takeA"></select></label>
+          <label id="takeSecond">Host B<select id="takeB"></select></label>
+          <label id="takeDeliveryLabel">Neural delivery<select id="takeDelivery"></select></label>
+          <button id="take">Record separate take</button>
+        </details>
         <p class="hint">Video takes longer. You can add it later using the saved audio.</p>
       </section>
       <section id="progress" class="card" hidden><progress></progress><p>Work continues while the local server is running. You can return through My projects.</p></section>

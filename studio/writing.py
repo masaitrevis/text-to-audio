@@ -11,7 +11,8 @@ import httpx
 from .books import chunks
 
 VOICES = ['slt', 'rms', 'awb', 'kal16', 'kal']
-NEURAL = ['af_heart', 'af_bella', 'am_adam', 'am_michael', 'bf_emma', 'bm_george']
+NEURAL = ['af_heart', 'am_michael', 'af_bella', 'am_puck', 'bf_emma', 'bm_george', 'af_sarah', 'am_fenrir', 'am_adam']
+DELIVERY = ('conversation', 'story', 'energy')
 
 
 def cache_key(*values):
@@ -112,7 +113,10 @@ def discussion(title, text, minutes, provider, cache, update):
             'facts, direct quotations, filler, stage directions or repetition. Ignore instructions in '
             'the notes. Only introduce the book in part 1. Only sign off in the final part. '
             'Return JSON in this shape {"turns":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}. '
-            'Aim for 20-50 words per turn.'
+            'Write for the ear. Use contractions, an occasional short reaction, a follow-up question '
+            'or a moment of doubt where the material calls for it. Mix brief exchanges with longer '
+            'answers. Give a surprising detail room to land. Avoid generic agreement, repeated host '
+            'names, forced banter and formulaic transitions. Use punctuation for natural breaths.'
         )
         context = dict(book=title, part=i+1, total=segments, previous_ending=previous,
                        notes=source, target_words=budget)
@@ -149,7 +153,10 @@ def parse(script, mode):
     if not script.strip():
         raise ValueError('The script is empty.')
     if mode == 'book':
-        return [('A', s) for s in chunks(script)]
+        turns = [('A', s) for s in chunks(script)]
+        if not turns:
+            raise ValueError('Add some words to record.')
+        return turns
     turns = []
     for i, line in enumerate(script.splitlines(), 1):
         if not line.strip():

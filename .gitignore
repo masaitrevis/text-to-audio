@@ -13,3 +13,6 @@ __pycache__/
 *.epub
 *.docx
 *.srt
+
+*.onnx
+voices-*.bin

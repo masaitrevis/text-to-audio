@@ -11,8 +11,16 @@ with sync_playwright() as p:
     page.locator('#voiceA option').first.wait_for(state='attached')
     page.locator('summary').click()
     page.locator('#sample').click()
+    assert page.locator('#skipFront').is_checked()
+    text=page.locator('#text').input_value()
+    page.locator('#text').fill('Preface\nThanks.\nChapter One\n...\n'+text)
     page.locator('#submit').click()
     page.locator('#script').wait_for()
+    assert page.locator('#script').input_value()=='Chapter One\n'+text
+    page.on('dialog',lambda dialog:dialog.accept())
+    page.locator('#script').evaluate('(el)=>el.setSelectionRange(12,12)')
+    page.locator('#trim').click()
+    assert page.locator('#script').input_value()==text
     page.locator('#video').check()
     page.locator('#render').click()
     page.locator('#clips').wait_for()
@@ -22,7 +30,6 @@ with sync_playwright() as p:
     page.locator('#clip').click()
     page.locator('#reel').wait_for()
     assert page.evaluate('document.documentElement.scrollWidth <= 375')
-    page.on('dialog',lambda dialog:dialog.accept())
     page.locator('#delete').click()
     page.locator('#setup').wait_for()
     assert not errors,errors

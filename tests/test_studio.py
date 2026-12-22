@@ -108,3 +108,51 @@ class StudioTest(unittest.TestCase):
         turns=app.audio.record(root,cfg,script,print,lambda:None)
         self.assertAlmostEqual(app.audio.duration(root/'episode.mp3'),3600,delta=.15)
         self.assertEqual({t['speaker'] for t in turns},{'A','B'})
+
+    def test_opening_and_speech(self):
+        opening = 'Title\nContents\nPreface ... iv\nChapter 1 ..... 9\nPreface\nPersonal thanks.\n'
+        body = 'Chapter 1\nDr. Nia spent 3.14 dollars. Really?\n...\n* * *\nPage 2 of 7\nYes!'
+        expected = 'Chapter 1\nDr. Nia spent 3.14 dollars. Really?\nYes!'
+        for skip in (True,False):
+            key = self.client.post('/api/projects',data=dict(title='Journey',mode='book',
+                text=opening+body,skip_front=skip)).json()['id']
+            job = self.wait('/api/projects/'+key)
+            script = self.client.get('/files/'+key+'/script.txt').text
+            if skip:
+                self.assertIn('Skipped',job['message'])
+                self.assertEqual(script,expected)
+                self.assertEqual(writing.parse(script,'book'), [('A','Chapter 1. Dr. Nia spent 3.14 dollars. Really? Yes!')])
+            else:
+                self.assertIn('Personal thanks.',script)
+            self.assertEqual((self.root/key/'source.txt').read_text(),opening+body)
+        with self.assertRaises(ValueError):
+            writing.parse('....\n***','book')
+        self.assertEqual(writing.parse('A: ...\nB: Really?\nA: Yes!','reading'),[('B','Really?'),('A','Yes!')])
+
+    def test_safe_opening(self):
+        for title in ('Chapter I','CHAPTER ONE — Leaving','Prologue','Introduction','Part 1','Book One'):
+            body=title+'\nThe first line.\nChapter 2\nShe mentions the preface.'
+            self.assertEqual(books.prepare_text('Foreword\nThanks.\n'+body)[0],body)
+        for source in ('A preface to the trip.\nChapter 1\nHello.', 'Preface\nNo clear starting point.',
+                       '1984\nA memorable opening.'):
+            self.assertEqual(books.prepare_text(source)[0],source)
+        with patch('studio.books.sections',return_value=['Copyright © 2026\nContents\nChapter 1\nChapter 2',
+                                                          'PREFACE\nThanks.', 'Chapter 1\nStart here.']):
+            self.assertEqual(books.prepare_text(books.extract(Path('test.pdf')))[0],'Chapter 1\nStart here.')
+
+    def test_take(self):
+        with patch.dict(os.environ,{'KOKORO_URL':'http://speech'}):
+            self.assertEqual(app.voices()[:2],['af_heart','am_michael'])
+            self.assertGreater(app.audio.phrasing('Why?', 'story')[1],app.audio.phrasing('Why?', 'energy')[1])
+        key = self.client.post('/api/projects',data=dict(title='Journey',mode='book',text=TEXT)).json()['id']
+        url = '/api/projects/'+key
+        self.wait(url)
+        original = self.root/key/'episode.mp3'
+        original.write_bytes(b'original')
+        result = self.client.post(url+'/take',json=dict(script='Hello.\n...\nReady?',voiceA='rms',
+                                  voiceB='slt',delivery='story')).json()['id']
+        self.assertNotEqual(key,result)
+        state = self.wait('/api/projects/'+result)
+        self.assertIn('episode.mp3',state['files'])
+        self.assertEqual(state['config']['voiceA'],'rms')
+        self.assertEqual(original.read_bytes(),b'original')

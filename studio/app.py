@@ -26,6 +26,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=[os.environ['STUDIO_HOST
 app.mount('/web', StaticFiles(directory=WEB), name='web')
 pool = ThreadPoolExecutor(max_workers=1)
 lock = threading.RLock()
+preview_lock = threading.Lock()
 active = {}
 LIMIT = 100 * 1024 * 1024
 MODES = {'book','reading','ollama','openai'}
@@ -94,7 +95,7 @@ def enqueue(root, task):
 
 
 def voices():
-    return writing.VOICES + (writing.NEURAL if os.getenv('KOKORO_URL') else [])
+    return (writing.NEURAL if os.getenv('KOKORO_URL') else []) + writing.VOICES
 
 
 @app.get('/')
@@ -110,13 +111,15 @@ def info():
 
 
 @app.get('/api/voice/{voice}')
-def preview(voice: str):
+def preview(voice: str, delivery: str="conversation"):
+    if delivery not in writing.DELIVERY:
+        raise HTTPException(400, "Unknown delivery style.")
     if voice not in voices():
         raise HTTPException(404)
     cache = ROOT/'samples'
     cache.mkdir(exist_ok=True)
-    with lock:
-        sample,_ = audio.synth(cache,voice,'Welcome to the studio. Today we explore the ideas inside a book.')
+    with preview_lock:
+        sample,_ = audio.synth(cache,voice,'Wait. Did you hear that? After all those years, the train was coming home!',delivery)
     return FileResponse(sample, media_type='audio/wav')
 
 
@@ -124,19 +127,23 @@ def prepare(root):
     cfg = read(root/'job.json')
     def task(update,check):
         update('Extracting text')
-        text = books.extract(root/cfg['source'])
+        text, note = books.prepare_text(books.extract(root/cfg['source']),cfg.get('skip_front',True))
         update(f'Preparing {len(text.split()):,} words')
         script = writing.plan(cfg,text,root/'cache',update)
         writing.save(root/'script.txt',script)
-        return 'Review the script before recording.'
+        return (note+' Review the script before recording.').strip()
     return enqueue(root,task)
 
 
 @app.post('/api/projects')
 def create(title:str=Form(...,max_length=100), mode:str=Form(...),
-           minutes:int=Form(60,ge=1,le=60), voiceA:str=Form('slt'), voiceB:str=Form('rms'),
+           minutes:int=Form(60,ge=1,le=60), voiceA:str=Form(''), voiceB:str=Form(''),
+           skip_front:bool=Form(True), delivery:str=Form('conversation'),
            art:bool=Form(False), prompt:str=Form('',max_length=450),
            book:UploadFile|None=File(None), text:str=Form('')):
+    voiceA,voiceB = voiceA or voices()[0], voiceB or voices()[1]
+    if delivery not in writing.DELIVERY:
+        raise HTTPException(400,'Unknown delivery style.')
     if mode not in MODES or not title.strip() or voiceA not in voices() or voiceB not in voices():
         raise HTTPException(400,'Check the title, format and voices.')
     if mode!='book' and voiceA==voiceB:
@@ -161,7 +168,7 @@ def create(title:str=Form(...,max_length=100), mode:str=Form(...),
     else:
         writing.save(source,text)
     cfg = dict(title=' '.join(title.split()),mode=mode,minutes=minutes,voiceA=voiceA,
-               voiceB=voiceB,art=art,prompt=prompt,source=source.name)
+               voiceB=voiceB,skip_front=skip_front,delivery=delivery,art=art,prompt=prompt,source=source.name)
     writing.save(root/'job.json',json.dumps(cfg))
     return prepare(root)
 
@@ -235,6 +242,40 @@ def render(key:str, options:Render):
             media.video(root,cfg,segments,check=check,style=options.style,update=update)
         return 'Recording ready. Play the episode or cut a clip.'
     return enqueue(root,task)
+
+
+class Take(Render):
+    voiceA: str
+    voiceB: str
+    delivery: str
+
+
+@app.post('/api/projects/{key}/take')
+def take(key:str, options:Take):
+    """Record a separate version without invalidating existing exports."""
+    with lock:
+        original = folder(key)
+        if original in active or not (original/'script.txt').exists():
+            raise HTTPException(409,'Wait for the draft to finish.')
+        cfg = read(original/'job.json')
+        if options.voiceA not in voices() or options.voiceB not in voices() or options.delivery not in writing.DELIVERY:
+            raise HTTPException(400,'Choose available voices and a delivery style.')
+        if cfg['mode']!='book' and options.voiceA == options.voiceB:
+            raise HTTPException(400,'Choose a different voice for each host.')
+        try:
+            writing.parse(options.script,cfg['mode'])
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from exc
+        root = ROOT/uuid.uuid4().hex
+        cfg.update(voiceA=options.voiceA,voiceB=options.voiceB,delivery=options.delivery,
+                   title=cfg['title'][:86]+' · New take',source='source.txt',art=False)
+        (root/'cache').mkdir(parents=True)
+        writing.save(root/'source.txt',options.script)
+        writing.save(root/'script.txt',options.script.strip())
+        if (original/'cover.png').exists():
+            shutil.copyfile(original/'cover.png',root/'cover.png')
+        writing.save(root/'job.json',json.dumps(cfg))
+        return render(root.name,options)
 
 
 class Cut(BaseModel):

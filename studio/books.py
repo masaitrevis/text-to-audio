@@ -77,7 +77,8 @@ def sections(path: Path):
 def extract(path):
     data, size = [], 0
     for part in sections(path):
-        part = re.sub(r'\s+', ' ', part.replace('\x00', ' ')).strip()
+        part = '\n'.join(' '.join(line.split()) for line in
+                         part.replace('\x00', ' ').splitlines() if line.strip())
         if not part:
             continue
         size += len(part) + 1
@@ -89,12 +90,91 @@ def extract(path):
     return '\n'.join(data)
 
 
+# Only skip material when both a front-matter heading and a subsequent
+# recognizable beginning are present. Never search the entire book for a cut.
+FRONT = re.compile(
+    r"(?:(?:author['’]s |editor['’]s )?(?:preface|foreword)(?: (?:to|by|for) .{1,65})?"
+    r"|(?:table of )?contents|dedication|acknowledgements?|copyright(?: page)?"
+    r"|(?:copyright )?© ?\d{4}.*|copyright \d{4}.*|about the author)", re.I)
+BEGIN = re.compile(
+    r"(?:prologue|introduction|(?:chapter|part|book|section) (?:0*1|one|i))"
+    r"(?:(?:\s*[:.—–-]\s*|\s+)[^\n]{1,90})?", re.I)
+LEADER = re.compile(r'(?:[.·…]\s*){3,}|…{2,}')
+PAGE = re.compile(r'(?i)(?:page \d+(?: (?:of|/) \d+)?|[-–—] *\d+ *[-–—])')
+
+
+def opening(text):
+    """Return the start offset and a short note for the draft review."""
+    seen = False
+    candidates = []
+    for match in re.compile(r'[^\n]+').finditer(text, 0, 120_000):
+        line = match[0].strip(' \t#*_:.')
+        if len(line)>120 or LEADER.search(line):
+            continue
+        if not seen:
+            if match.start()>12000:
+                break
+            seen = bool(FRONT.fullmatch(line))
+        elif BEGIN.fullmatch(line):
+            # A page number after a title usually indicates a contents entry.
+            if re.search(r'\s(?:\d+|[ivxlcdm]+)$',line,re.I) and not re.fullmatch(
+                    r'(?:chapter|part|book|section) (?:0*1|i)',line,re.I):
+                continue
+            candidates.append((match.start(),line))
+    for start, heading in candidates:
+        # Skip lists of headings but keep short chapters and real prologues.
+        after = text.find('\n',start)
+        if after<0:
+            continue
+        sample = text[after+1:after+1501]
+        if not re.search(r'[^\W_]',sample):
+            continue
+        body = re.split(r'(?im)^(?:#{1,6} )?(?:(?:chapter|part|book|section) (?:\d+|one|two|i|ii)\b'
+                        r'|preface$|foreword$|introduction$|prologue$)',sample,1)[0]
+        if len(body.split())<14 and not re.search(r'[.!?]["”’]?(?:\s|$)',body) and len(body)<len(sample):
+            continue
+        return start, f'Skipped {len(text[:start].split()):,} opening words. Starting at “{heading}”.'
+    if seen:
+        return 0, 'Opening section detected but the first chapter is unclear. Kept the text for review.'
+    return 0, ''
+
+
+def clean_lines(text):
+    """Remove layout artifacts, keeping punctuation within prose for prosody."""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or PAGE.fullmatch(line):
+            continue
+        if len(line)<300:
+            line = re.sub(r'(?:[.·]\s*){4,}\d+$','',line)
+        line = re.sub(r'(?:[.·…] ){3,}|[.·…]{4,}', '… ', line)
+        line = re.sub(r'(?<!\S)[.,!?;:]+(?=\s|$)', '', line).strip()
+        if re.search(r'[^\W_]',line):
+            yield line
+
+
+def prepare_text(text, skip=True):
+    start, note = opening(text) if skip else (0,'')
+    result = '\n'.join(clean_lines(text[start:]))
+    if not result:
+        raise ValueError('No readable words. Check the extracted text or use OCR.')
+    return result, note
+
+
 def chunks(text, limit=360):
     """Sentence-aware, bounded input for TTS, including long unbroken tokens."""
+    # Separate chapter titles from the opening sentence in spoken passages.
+    lines = []
+    for line in clean_lines(text):
+        heading = line.strip('#*_ ')
+        if BEGIN.fullmatch(heading) and not heading.endswith(('.', '!', '?')):
+            line = heading + '.'
+        lines.append(line)
+    text = '\n'.join(lines)
     pending = ''
     for sentence in re.split(r'(?<=[.!?])\s+|\n+', text.strip()):
         sentence = sentence.strip()
-        if not sentence:
+        if not re.search(r'[^\W_]',sentence):
             continue
         if pending and len(pending) + len(sentence) + 1 > limit:
             yield pending
@@ -103,8 +183,10 @@ def chunks(text, limit=360):
             cut = sentence.rfind(' ', 0, limit + 1)
             if cut < 1:
                 cut = limit
-            yield sentence[:cut]
+            if re.search(r'[^\W_]',sentence[:cut]):
+                yield sentence[:cut]
             sentence = sentence[cut:].lstrip()
-        pending = (pending + ' ' + sentence).strip()
+        if re.search(r'[^\W_]',sentence):
+            pending = (pending + ' ' + sentence).strip()
     if pending:
         yield pending

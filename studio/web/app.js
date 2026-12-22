@@ -6,7 +6,7 @@ const project = () => '/api/projects/' + id;
 const file = name => '/files/' + id + '/' + name;
 const names = {slt:'SLT · US',rms:'RMS · US',awb:'AWB · Scottish',kal16:'Kal · 16 kHz',kal:'Kal · 8 kHz'};
 const descriptions = {
-  book:'Read the complete text in order, at its natural length. No time limit.',
+  book:'Read the reviewed script in order at its natural length. No time limit.',
   reading:'Two voices alternate between passages selected across the book. No AI account needed.',
   ollama:'A two-host discussion using your local Ollama model. Start Ollama before drafting.',
   openai:'A two-host discussion. The book is sent to OpenAI for analysis and scripting. API charges apply.'
@@ -41,10 +41,13 @@ async function library(){
   $('library').value=id||'';
   $('cloud').disabled=$('aiArt').disabled=!data.cloud;
   if(!$('voiceA').options.length){
-    for(const key of ['voiceA','voiceB']){
-      for(const v of data.voices) $(key).add(new Option(names[v]||v+' · Kokoro',v));
+    for(const key of ['voiceA','voiceB','takeA','takeB']){
+      for(const v of data.voices) $(key).add(new Option(names[v]||v[3].toUpperCase()+v.slice(4)+' · '+(v[0]==='a'?'US':'UK')+' neural',v));
     }
-    $('voiceB').value='rms';
+    $('voiceB').selectedIndex=1;
+    $('takeB').selectedIndex=1;
+    $('takeDelivery').replaceChildren(...Array.from($('delivery').options,o=>o.cloneNode(true)));
+    for(const el of ['deliveryLabel','takeDeliveryLabel'])show(el,data.voices.includes('af_heart'));
   }
   choices();
 }
@@ -115,7 +118,12 @@ async function poll(){
       last=await (await fetch(file('script.txt'))).text();
       if(id!==key)return;
       $('script').value=last; count();
-      $('directions').textContent=cfg.mode==='book'?'Check the extracted text. Remove unwanted page numbers or headers.':'One turn per line, starting with A: or B:. Aim for about '+(155*cfg.minutes).toLocaleString()+' words. Check the discussion against the book.';
+      show('trim',cfg.mode==='book');
+      show('takeSecond',cfg.mode!=='book');
+      $('takeRole').textContent=cfg.mode==='book'?'Narrator':'Host A';
+      $('takeDelivery').value=cfg.mode==='book'?'story':'conversation';
+      $('retake').open=false;
+      $('directions').textContent=cfg.mode==='book'?'Check the first lines and page headers. Place the cursor where narration should begin, then choose Start at cursor.':'One turn per line, starting with A: or B:. Aim for about '+(155*cfg.minutes).toLocaleString()+' words. Check the discussion against the book.';
       $('video').checked=job.files.includes('episode.mp4')||job.files.includes('episode-hosts.mp4')||(!job.duration && cfg.mode!=='book');
       $('styleInfo').textContent=cfg.mode==='book'?'One illustrated narrator follows the audio.':'Both hosts appear in the wide shot. Portrait clips follow the speaker.';
 
@@ -139,13 +147,15 @@ async function action(route,body,method='POST'){
   pending=true;notice();clearTimeout(timer);
   try{
     const result=await api(project()+route,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(result.id && route==='/take'){await openProject(result.id);return;}
     if(result.deleted){location.href='/';return;}
     window.scrollTo(0,0);
     await poll();
   }catch(e){notice(e.message);}
   finally{pending=false;}
 }
-$('mode').onchange=$('art').onchange=choices;
+$('mode').onchange=()=>{$('delivery').value=$('mode').value==='book'?'story':'conversation';choices();};
+$('art').onchange=choices;
 $('script').oninput=count;
 $('library').onchange=()=>{if($('library').value)openProject($('library').value).catch(e=>notice(e.message));};
 $('logout').onclick=async()=>{await api('/logout',{method:'POST'});location.href='/';};
@@ -163,7 +173,7 @@ $('sample').onclick=()=>{
 };
 for(const b of document.querySelectorAll('[data-voice]')) b.onclick=async()=>{
   try{
-    const player=$('preview'); player.src='/api/voice/'+$(b.dataset.voice).value;show('preview',true);
+    const player=$('preview'); player.src='/api/voice/'+$(b.dataset.voice).value+'?delivery='+$('delivery').value;show('preview',true);
     await player.play();
   }catch{notice('Voice preview unavailable. Check FFmpeg or the Kokoro service.');}
 };
@@ -171,12 +181,22 @@ $('setup').onsubmit=async e=>{
   e.preventDefault(); notice();$('submit').disabled=true;
   try{
     const data=new FormData(e.target);
+    data.set('skip_front',String($('skipFront').checked));
     if(!$('book').files.length)data.delete('book');
     const job=await api('/api/projects',{method:'POST',body:data});
     await openProject(job.id);
   }catch(e){notice(e.message);}
   finally{$('submit').disabled=false;}
 };
+$('trim').onclick=()=>{
+  const input=$('script'), pos=input.selectionStart;
+  if(!pos || !input.value.slice(pos).trim())return notice('Place the cursor just before the first word you want to hear.');
+  if(confirm('Remove everything before the cursor from this draft?')){
+    notice();input.setRangeText('',0,pos,'start');input.scrollTop=0;count();
+  }
+};
+$('take').onclick=()=>action('/take',{script:$('script').value,video:$('video').checked,style:$('style').value,
+  voiceA:$('takeA').value,voiceB:$('takeB').value,delivery:$('takeDelivery').value});
 $('render').onclick=()=>{
   if(current.duration && last!==$('script').value && !confirm('Changing the script replaces the previous recording and clips. Continue?'))return;
   action('/render',{script:$('script').value,video:$('video').checked,style:$('style').value});

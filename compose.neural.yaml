@@ -1,0 +1,40 @@
+# Add to compose.vps.yaml or compose.yaml after running sh voices/setup.sh.
+services:
+  studio:
+    environment:
+      KOKORO_URL: http://speech:8880
+      STUDIO_PROSODY: "1"
+    networks:
+      speech_only: {}
+  speech:
+    build: ./voices
+    restart: unless-stopped
+    init: true
+    cpus: 1.60
+    mem_limit: 1800m
+    pids_limit: 90
+    read_only: true
+    tmpfs:
+      - /tmp:size=96m
+    environment:
+      HOME: /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ../voice-models:/models:ro
+    networks:
+      speech_only: {}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8880),timeout=4).close()"]
+      interval: 30s
+      timeout: 6s
+      retries: 5
+      start_period: 45s
+    logging:
+      options:
+        max-size: 5m
+        max-file: "2"
+networks:
+  speech_only:
+    internal: true

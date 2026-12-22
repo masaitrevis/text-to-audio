@@ -2,7 +2,6 @@ import json
 import os
 import subprocess
 import wave
-from pathlib import Path
 
 import httpx
 
@@ -34,11 +33,37 @@ def duration(path):
         '-of','default=nw=1:nk=1',str(path)]))
 
 
-def synth(cache, voice, text):
+def phrasing(text, delivery):
+    """Change cadence around reactions and questions without shifting pitch."""
+    rate, rest = {
+        'conversation': (1.0, .17),
+        'story': (.94, .28),
+        'energy': (1.055, .12),
+    }[delivery]
+    ending = text.rstrip().rstrip('"’”')
+    if ending.endswith(('...', '…', '—')):
+        rate -= .04
+        rest += .27
+    elif ending.endswith('?'):
+        rate -= .025
+        rest += .12
+    elif ending.endswith('!'):
+        rate += .025
+        rest = max(.08, rest-.04)
+    elif len(text.split()) <= 5:
+        rate -= .03
+        rest += .07
+    return round(rate,3), round(rest,3)
+
+
+def synth(cache, voice, text, delivery='conversation'):
     if voice not in VOICES + NEURAL:
         raise ValueError('Unknown voice.')
     engine = 'flite' if voice in VOICES else os.getenv('KOKORO_URL', '')
-    key = cache_key('v1', engine, voice, text)
+    local = os.getenv('STUDIO_PROSODY') == '1'
+    rate, rest = phrasing(text, delivery) if voice in NEURAL else (1., .15)
+    key = (cache_key('neural-v2', engine, local, voice, text, delivery)
+           if voice in NEURAL else cache_key('v1', engine, voice, text))
     path = cache / (key + '.wav')
     if not path.exists():
         temp = cache / (key + '.tmp.wav')
@@ -50,11 +75,18 @@ def synth(cache, voice, text):
             else:
                 if not engine:
                     raise ValueError('Set KOKORO_URL or select a built-in voice.')
-                response = httpx.post(engine.rstrip('/') + '/v1/audio/speech', timeout=300,
-                    json=dict(model='kokoro',input=text,voice=voice,response_format='wav'))
-                source.write_bytes(response.raise_for_status().content)
+                body = dict(model='kokoro',input=text,voice=voice,response_format='wav',speed=rate)
+                if local:
+                    body['delivery'] = delivery
+                try:
+                    response = httpx.post(engine.rstrip('/') + '/v1/audio/speech',
+                                          json=body,timeout=300).raise_for_status()
+                except httpx.HTTPError as exc:
+                    raise RuntimeError('Neural speech is unavailable. Check the voice service and retry. '
+                                       'Completed passages are saved.') from exc
+                source.write_bytes(response.content)
                 inputs = ['-f','wav','-i',source.name]
-            ff(cache, *inputs, '-af','apad=pad_dur=0.15','-ar','24000','-ac','1',
+            ff(cache, *inputs, '-af',f'apad=pad_dur={rest}','-ar','24000','-ac','1',
                '-c:a','pcm_s16le',temp.name)
             temp.replace(path)
         finally:
@@ -72,7 +104,8 @@ def record(root, cfg, script, update, check):
         check()
         if i % max(1,len(turns)//200) == 0:
             update(f'Recording {i+1} of {len(turns)}')
-        filename, seconds = synth(root/'cache', cfg['voice'+host], line)
+        filename, seconds = synth(root/'cache', cfg['voice'+host], line,
+                                  cfg.get('delivery','conversation'))
         files.append("file 'cache/" + filename.name + "'")
         segments.append(dict(start=elapsed,end=elapsed+seconds,speaker=host,text=line))
         elapsed += seconds
@@ -83,7 +116,11 @@ def record(root, cfg, script, update, check):
                          f'{round(len(script.split())/speed)} words and retry for a natural pace.')
     update('Mastering audio')
     save(root/'tracks.txt', '\n'.join(files)+'\n')
-    filters = ['highpass=f=70', 'acompressor=threshold=0.12:ratio=2:makeup=1.4']
+    # Keep natural dynamics. A limiter catches peaks when voices switch.
+    neural = any(cfg['voice'+host] in NEURAL for host,_ in turns)
+    filters = (['highpass=f=60','acompressor=threshold=0.2:ratio=1.6:attack=20:release=180:makeup=1.3',
+                'alimiter=limit=0.93:level=0:latency=1'] if neural else
+               ['highpass=f=70', 'acompressor=threshold=0.12:ratio=2:makeup=1.4'])
     if cfg['mode'] != 'book':
         filters += [f'atempo={speed:.9f}', 'apad', f'atrim=duration={target}']
     ff(root, '-f','concat','-safe','1','-i','tracks.txt','-af',','.join(filters),
