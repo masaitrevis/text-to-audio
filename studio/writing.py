@@ -32,6 +32,16 @@ def api_key():
     return {'Authorization': 'Bearer ' + key}
 
 
+def local_schema(context):
+    if 'target_words' not in context:
+        return {'type':'object','properties':{'notes':{'type':'string'}},'required':['notes']}
+    count=context['target_turns']
+    turn={'type':'object','properties':{'speaker':{'enum':['A','B']},'text':{'type':'string'}},
+          'required':['speaker','text'],'additionalProperties':False}
+    return {'type':'object','properties':{'turns':{'type':'array','items':turn,
+            'minItems':count,'maxItems':count}},'required':['turns'],'additionalProperties':False}
+
+
 def chat(provider, system, prompt, cache):
     local = provider == 'ollama'
     model = os.getenv('OLLAMA_MODEL', 'qwen3:8b') if local else os.getenv('OPENAI_TEXT_MODEL', 'gpt-4.1-mini')
@@ -42,13 +52,23 @@ def chat(provider, system, prompt, cache):
     payload = dict(model=model, messages=messages, stream=False, response_format={'type': 'json_object'})
     if local:
         url = os.getenv('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/') + '/api/chat'
-        payload.update(format='json', think=False, options={'num_ctx': 8192})
+        try:
+            context=json.loads(prompt)
+        except ValueError:
+            context={}
+        payload.update(format=local_schema(context), think=False,
+                       options={'num_ctx':5120,'num_thread':2,'num_predict':1700,'temperature':.35})
         del payload['response_format']
         headers = {}
     else:
         url = 'https://api.openai.com/v1/chat/completions'
         headers = api_key()
-    result = httpx.post(url, headers=headers, json=payload, timeout=900).raise_for_status().json()
+    try:
+        result = httpx.post(url, headers=headers, json=payload, timeout=900).raise_for_status().json()
+    except httpx.HTTPError as exc:
+        if local:
+            raise ValueError('Local writer unavailable. Retry to resume from saved notes.') from exc
+        raise
     answer = result['message'] if local else result['choices'][0]['message']
     data = json.loads(answer['content'])
     if not isinstance(data, dict) or not (data.get('notes') or data.get('turns')):
@@ -83,7 +103,7 @@ def reading(title, text, minutes):
 
 def discussion(title, text, minutes, provider, cache, update):
     # First pass reads every source window in order. Then group notes into episode beats.
-    windows = list(chunks(text, 10500))
+    windows = list(chunks(text, 7400 if provider=='ollama' else 10500))
     notes = []
     for i, window in enumerate(windows):
         update(f'Reading section {i+1} of {len(windows)}')
@@ -120,6 +140,10 @@ def discussion(title, text, minutes, provider, cache, update):
         )
         context = dict(book=title, part=i+1, total=segments, previous_ending=previous,
                        notes=source, target_words=budget)
+        if provider=='ollama':
+            context['target_turns']=max(6,round(budget/20))
+            system+=(' Alternate speaker A then B. Write exactly target_turns turns, about 20 words per '
+                     'turn. Give each speaker complete sentences. Do not print speaker names within text.')
         for attempt in range(2):
             result = chat(provider, system, json.dumps(context), cache)
             block = [(t['speaker'], t['text'].strip()) for t in result['turns']
@@ -127,6 +151,9 @@ def discussion(title, text, minutes, provider, cache, update):
             wc = sum(len(s.split()) for _, s in block)
             if .86*budget <= wc <= 1.14*budget and len({a for a,_ in block}) == 2:
                 break
+            if provider=='ollama' and wc:
+                count=context['target_turns']
+                context['target_turns']=max(5,min(30,round(count*budget/wc)))
             context['revision'] = f'Last attempt was {wc} words. Rewrite using both hosts, close to {budget} words.'
         if len({a for a,_ in block}) != 2:
             raise ValueError('Incomplete two-host script. Check the model and retry.')
