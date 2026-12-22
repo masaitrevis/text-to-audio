@@ -15,13 +15,13 @@ from studio import app, access
 
 def check_activation(browser):
     """Exercise native form submission with the HTTPS proxy's privacy header."""
-    base = 'https://studio.test'
+    base = 'https://testserver'
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         setup = root/'setup'
         code, password = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
         setup.write_text(code)
-        with patch.dict(os.environ, STUDIO_HOST='studio.test', STUDIO_SETUP_FILE=str(setup)), \
+        with patch.dict(os.environ, STUDIO_HOST='testserver', STUDIO_SETUP_FILE=str(setup)), \
                 patch.object(app,'ROOT',root), patch.object(access,'sessions',{}), \
                 TestClient(app.app,base_url=base,follow_redirects=False) as client:
             page = browser.new_page()
