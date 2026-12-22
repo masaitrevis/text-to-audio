@@ -260,6 +260,8 @@ def room(w,h,desk,title,vertical,solo):
     if not vertical:
         for x in (w//2-174,w//2+174):
             d.rectangle((x-4,0,x+4,desk),fill=INK)
+    if title is None:
+        return im
     cx=260 if solo and not vertical else w//2
     y=73 if vertical else 39
     d.rounded_rectangle((cx-106,y,cx+106,y+40),20,'#15162e',outline='#51516d',width=2)

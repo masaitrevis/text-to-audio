@@ -44,17 +44,26 @@ docker compose -f compose.yaml -f compose.neural.yaml up -d --build
 
 On a VPS, append `-f compose.neural.yaml` after `-f compose.vps.yaml` in the existing Compose command. Keep both files in subsequent updates. Heart and Michael are the default pair with neural speech enabled. Try **Storytelling** for a slower audiobook, **Conversational** for dialogue or **Energetic** for a faster pace. Use **Record a new voice take** to record an edited script or a new cast in a separate project. It reuses available cover art and leaves prior recordings and clips intact.
 
+## Prepare files for publishing
+
+Pick the voice for each host. The portrait next to each voice shows the presenter for that seat. The same character is used in animated episodes, portrait clips and the illustrated thumbnail. Select **Illustrated presenters** under **Cover design** to use the cast on the square artwork too, without an API key. For older recordings, re-render with the same script to update the video without generating new speech. The original MP4 stays under **All files and captions** as an **.original.mp4** file.
+
+Open **Episode downloads** for Spotify audio, the widescreen MP4 or a YouTube thumbnail. **Create clip** builds a file on the server. **Download clip** saves it on your device. For [Spotify Clips](https://support.spotify.com/uk/creators/article/clips/) choose 15–90 seconds. The studio also supports shorter clips for Shorts. [Verify your YouTube channel](https://support.google.com/youtube/answer/71673) before uploading episodes longer than 15 minutes.
+
+Both renderers output progressive H.264 High Profile at 25 fps with Rec.709, fast start and stereo AAC-LC at 48 kHz. The original illustration and waveform layouts are scaled to HD during encoding. The **Checked** label reports a local file inspection including stream count, duration, codec, dimensions and audio format. A platform still evaluates uploads and content independently. Keep each episode below 12 hours and 256 GB. Review the [Spotify video guidelines](https://support.spotify.com/us/creators/article/publishing-videos/) before release.
+
 ## Output files
 
 | File | Contents |
 | --- | --- |
 | episode.mp3 | Mono 48 kHz, 128 kbps audio for manual upload to Spotify for Creators |
-| episode.mp4 | Optional 1280 × 720 H.264 video with AAC stereo, animated presenters or a cover and waveform, with captions |
+| episode-hosts.mp4 or episode.mp4 | Optional 1920 × 1080 MP4 with animated presenters or cover and waveform, with captions |
+| thumbnail.jpg | Illustrated 1280 × 720 YouTube thumbnail |
 | clip-*.mp4 | 1080 × 1920 portrait videos for Shorts, Reels and TikTok |
 | cover.png | Square 1600 × 1600 episode art |
 | script.txt, timeline.json, *.srt | Script, speech timing and estimated captions |
 
-There is no automatic publishing. Choose **Animated presenters** or **Cover & waveform** independently for the widescreen episode and vertical clips. Both styles retain captions. Widescreen discussions show both hosts, portrait cuts follow the current speaker, and full narrations feature a single host. AI artwork is optional. The animated option uses two original illustrated hosts with audio-driven mouth shapes, blinks and nods. This is stylised animation, with no face upload or external avatar service. Review rights and disclose synthetic speech before publishing. See [Spotify audio uploads](https://support.spotify.com/us/creators/article/publishing-audio-episodes/) and [YouTube encoding guidance](https://support.google.com/youtube/answer/1722171).
+There is no automatic publishing. Choose **Animated presenters** or **Cover & waveform** independently for the widescreen episode and vertical clips. Both styles retain captions. Widescreen discussions show both hosts, portrait cuts follow the current speaker, and full narrations feature a single host. AI artwork is optional. The animated option uses original illustrated hosts selected by voice with audio-driven mouth shapes, blinks and nods. This is stylised animation, with no face upload or external avatar service. Review rights and disclose synthetic speech before publishing. See [Spotify audio uploads](https://support.spotify.com/us/creators/article/publishing-audio-episodes/) and [YouTube encoding guidance](https://support.google.com/youtube/answer/1722171).
 
 ## Optional AI and voice services
 
@@ -68,6 +77,19 @@ For Compose, copy `.env.example` to `.env` and set only the values you want. Rec
 | AI cover | Set the same API key and select AI cover. Override `OPENAI_IMAGE_MODEL` if needed. | Title and art direction to the [Image API](https://developers.openai.com/api/docs/guides/image-generation) |
 
 OpenAI API usage is separately billed. Keep keys on the server. For Docker Desktop, the example addresses use host.docker.internal. A service bound only to loopback may be unreachable from a container. Use the native launch below if your models run on the same computer and need loopback access. No public model endpoint is needed.
+
+## Private discussion writer
+
+Use the optional **compose.writer.yaml** overlay with the VPS or local Compose configuration. It adds an internal CPU-only Ollama service with one model, no public port and a 2500 MB memory limit. The model is loaded on demand. Review generated scripts for unsupported details and the requested duration before recording. The speech service and writer operate independently.
+
+Populate the named volume once before enabling the overlay. The temporary downloader has no access to recordings.
+
+~~~sh
+docker volume create nextbotics-book-studio_writer
+docker run --rm -v nextbotics-book-studio_writer:/root/.ollama -e OLLAMA_HOST=127.0.0.1:11434 --entrypoint /bin/sh ollama/ollama@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d -c 'ollama serve >/tmp/server.log 2>&1 & sleep 3; ollama pull qwen3:1.7b'
+~~~
+
+For the VPS, append **-f compose.writer.yaml** to the existing list of Compose files and retain the original project name. To upgrade saved files once, run **python -m studio.upgrade** in a separate container using the same recordings volume and user. It renders in a temporary folder, backs up previous videos, and replaces them only after local validation. Files that already passed the current checks are skipped. Run one migration at a time.
 
 ## Storage and operation
 
@@ -103,7 +125,7 @@ The offline tests render real audio and both video sizes and probe the resulting
 
 ## Private VPS mode
 
-Use compose.vps.yaml by itself behind an HTTPS reverse proxy. Do not combine it with the local Compose file. Set STUDIO_HOST to the bare DNS hostname, attach the proxy to a dedicated Docker network called nextbotics_book_studio and forward requests to nextbotics-book-studio:8080 preserving the Host header. Limit request bodies to 105 MB. No application port is published.
+Use compose.vps.yaml as the base behind an HTTPS reverse proxy. Do not combine it with the local Compose file. Set STUDIO_HOST to the bare DNS hostname, attach the proxy to a dedicated Docker network called nextbotics_book_studio and forward requests to nextbotics-book-studio:8080 preserving the Host header. Limit request bodies to 105 MB. No application port is published.
 
 Keep the checkout in a private parent directory. Before starting, put a random 24-byte or longer URL-safe setup secret in ../activation outside the checkout. The container user (UID 10001) needs read access. Keep this value private. The first sign-in requires the code and a new owner password of 12 or more characters. Once the password is set the setup code cannot grant access again. Sign in with only your password on other devices. Sessions expire after seven days or on restart. Use one worker and one replica.
 

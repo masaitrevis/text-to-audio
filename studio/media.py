@@ -36,6 +36,27 @@ def title_block(draw, title, x, y, width, height, size):
 
 def cover(root, cfg):
     photo = root/'illustration.png'
+    if cfg.get('cast_cover'):
+        from .presenters import Scene
+        scene=Scene(dict(cfg,title=None),False)
+        # Use the same cast and wardrobe as the video. Keep the title editable.
+        frame=scene.frame(1.2,'A',.32)
+        im=Image.new('RGB',(1600,1600),INK)
+        if scene.solo:
+            # Use the clean center of the studio behind the narrator.
+            panel=frame.crop((175,0,1105,578))
+            panel=panel.resize((1600,994),Image.Resampling.LANCZOS)
+            im.paste(panel,(0,65))
+        else:
+            panel=frame.crop((0,0,1280,578)).resize((1600,723),Image.Resampling.LANCZOS)
+            im.paste(panel,(0,300))
+        d=ImageDraw.Draw(im)
+        d.line((92,1090,1508,1090),fill=MINT,width=5)
+        d.rounded_rectangle((72,54,590,150),radius=32,fill=INK)
+        d.text((110,80),'N E X T B O T I C S',font=font(38),fill=MINT)
+        title_block(d,cfg['title'],92,1150,1416,366,110)
+        im.save(root/'cover.png')
+        return
     if cfg['art'] and not photo.exists():
         prompt = ('Create square editorial cover art for a book podcast, no text, no logos. '
                   'Use rich cinematic lighting, graphic shapes and a strong central metaphor. '
@@ -89,7 +110,8 @@ def backdrop(root, vertical):
 
 def thumbnail(root,cfg):
     from .presenters import Scene
-    image=Scene(cfg,False).frame(1.2,'A',.38)
+    scene=Scene(dict(cfg,title=None),False)
+    image=scene.frame(1.2,'A',.38)
     draw=ImageDraw.Draw(image)
     title_block(draw,cfg['title'],60,593,1160,112,50)
     image.save(root/'thumbnail.tmp.jpg',quality=93,optimize=True)

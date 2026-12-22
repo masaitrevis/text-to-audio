@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const show = (id, visible) => { $(id).hidden = !visible; };
-let id, timer, last, current, pending = false, cast = {}, refreshTimer;
+let id, timer, last, current, pending = false, cast = {}, refreshTimer, clipRequested;
 const voiceName = v=>names[v]||v[3].toUpperCase()+v.slice(4)+' · '+(v[0]==='a'?'US':'UK');
 const face = (v,seat)=>'/api/presenter/'+v+'/'+seat;
 function previewCast(key){
@@ -25,7 +25,7 @@ const names = {slt:'SLT · US',rms:'RMS · US',awb:'AWB · Scottish',kal16:'Kal 
 const descriptions = {
   book:'Read the reviewed script in order at its natural length. No time limit.',
   reading:'Two voices alternate between passages selected across the book. No AI account needed.',
-  ollama:'A two-host discussion drafted on the studio server. Check details against the book before recording.',
+  ollama:'A private two-host draft on the studio server. Start with a one-minute test. A full episode can take hours. Check facts and dialogue before recording.',
   openai:'A two-host discussion. The book is sent to OpenAI for analysis and scripting. API charges apply.'
 };
 function notice(message=''){
@@ -49,7 +49,7 @@ function choices(){
   $('description').textContent=descriptions[mode];
   $('role').textContent=mode==='book'?'Narrator':'Host A';
   show('direction',art);
-  $('artInfo').textContent=art?'OpenAI receives the title and art direction. Image generation incurs API charges.':'Square cover art and waveform videos. Add an OpenAI API key on the server to enable AI covers.';
+  $('artInfo').textContent=$('art').value==='cast'?'A square cover with the same presenters as the video.':art?'OpenAI receives the title and art direction. Image generation incurs API charges.':'Square cover art and waveform videos. Add an OpenAI API key on the server to enable AI covers.';
 }
 async function library(){
   const data = await api('/api');
@@ -212,12 +212,20 @@ async function poll(){
       $('render').textContent=job.duration?'Render / add video →':'Record episode →';
     }
     await media(job);
+    if(clipRequested===key){
+      clipRequested=null;
+      if(job.state==='ready' && job.message.startsWith('Ready: clip-')){
+        $('clipDownload').scrollIntoView({block:'center'});
+        $('clipDownload').focus({preventScroll:true});
+      }
+    }
   }catch(e){notice(e.message);}
 }
 async function openProject(key){
   clearTimeout(timer);clearTimeout(refreshTimer); notice(); id=key; current=null; last='';
   for(const el of ['preview','reel','player','episodeVideo']) { $(el).pause(); $(el).removeAttribute('src'); }
   show('start',!key); show('workspace',!!key);
+  clipRequested=null;
   if(!key){location.href='/';return;}
   for(const el of ['draft','exports','clips','retry','delete','stop'])show(el,false);
   $('status').textContent='Opening project…';$('heading').textContent='';$('summary').textContent='';
@@ -227,13 +235,14 @@ async function openProject(key){
 async function action(route,body,method='POST'){
   if(pending)return;
   pending=true;notice();clearTimeout(timer);
+  if(route==='/clip')clipRequested=id;
   try{
     const result=await api(project()+route,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(result.id && route==='/take'){await openProject(result.id);return;}
     if(result.deleted){location.href='/';return;}
     window.scrollTo(0,0);
     await poll();
-  }catch(e){notice(e.message);}
+  }catch(e){clipRequested=null;notice(e.message);}
   finally{pending=false;}
 }
 $('mode').onchange=()=>{$('delivery').value=$('mode').value==='book'?'story':'conversation';choices();};
@@ -263,6 +272,8 @@ $('setup').onsubmit=async e=>{
   e.preventDefault(); notice();$('submit').disabled=true;
   try{
     const data=new FormData(e.target);
+    data.set('cast_cover',String($('art').value==='cast'));
+    data.set('art',String($('art').value==='true'));
     data.set('skip_front',String($('skipFront').checked));
     if(!$('book').files.length)data.delete('book');
     const job=await api('/api/projects',{method:'POST',body:data});

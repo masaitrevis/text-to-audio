@@ -147,7 +147,7 @@ def prepare(root):
 def create(title:str=Form(...,max_length=100), mode:str=Form(...),
            minutes:int=Form(60,ge=1,le=60), voiceA:str=Form(''), voiceB:str=Form(''),
            skip_front:bool=Form(True), delivery:str=Form('conversation'),
-           art:bool=Form(False), prompt:str=Form('',max_length=450),
+           art:bool=Form(False), cast_cover:bool=Form(False), prompt:str=Form('',max_length=450),
            book:UploadFile|None=File(None), text:str=Form('')):
     voiceA,voiceB = voiceA or voices()[0], voiceB or voices()[1]
     if delivery not in writing.DELIVERY:
@@ -158,6 +158,8 @@ def create(title:str=Form(...,max_length=100), mode:str=Form(...),
         raise HTTPException(400,'Choose a different voice for each host.')
     if mode=='ollama' and os.getenv('STUDIO_HOST') and not os.getenv('OLLAMA_URL'):
         raise HTTPException(400,'Local discussion is unavailable. Choose Reading room.')
+    if art and cast_cover:
+        raise HTTPException(400,'Choose one cover style.')
     if (mode=='openai' or art) and not os.getenv('OPENAI_API_KEY'):
         raise HTTPException(400,'Set OPENAI_API_KEY or choose local options.')
     if not book and not text.strip():
@@ -178,7 +180,7 @@ def create(title:str=Form(...,max_length=100), mode:str=Form(...),
     else:
         writing.save(source,text)
     cfg = dict(title=' '.join(title.split()),mode=mode,minutes=minutes,voiceA=voiceA,
-               voiceB=voiceB,skip_front=skip_front,delivery=delivery,art=art,prompt=prompt,source=source.name)
+               voiceB=voiceB,skip_front=skip_front,delivery=delivery,art=art,cast_cover=cast_cover,prompt=prompt,source=source.name)
     writing.save(root/'job.json',json.dumps(cfg))
     return prepare(root)
 
@@ -254,6 +256,10 @@ def render(key:str, options:Render):
             media.cover(root,cfg)
         media.thumbnail(root,cfg)
         if options.video:
+            migration=upgrade.progress(root)
+            target='episode-hosts.mp4' if options.style=='hosts' else 'episode.mp4'
+            if migration and migration['file']==target and (root/target).exists():
+                return 'This video is already being updated. You can keep using your saved audio.'
             update('Rendering widescreen video')
             media.video(root,cfg,segments,check=check,style=options.style,update=update)
         return 'Recording ready. Play the episode or cut a clip.'
@@ -288,7 +294,7 @@ def take(key:str, options:Take):
         (root/'cache').mkdir(parents=True)
         writing.save(root/'source.txt',options.script)
         writing.save(root/'script.txt',options.script.strip())
-        if (original/'cover.png').exists():
+        if (original/'cover.png').exists() and not cfg.get('cast_cover'):
             shutil.copyfile(original/'cover.png',root/'cover.png')
         writing.save(root/'job.json',json.dumps(cfg))
         return render(root.name,options)

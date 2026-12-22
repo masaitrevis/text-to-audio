@@ -101,6 +101,30 @@ def reading(title, text, minutes):
     return turns
 
 
+def fit_dialogue(block,budget):
+    """Shorten long generated replies at sentence boundaries. Keep exchanges intact."""
+    lines=[re.split(r'(?<=[.!?])\s+(?=[A-Z“"])', text) for _,text in block]
+    count=sum(len(text.split()) for _,text in block)
+    while count>1.05*budget:
+        choices=[]
+        for i,parts in enumerate(lines):
+            if len(parts)<2:
+                continue
+            # Keep a question that sets up the next turn.
+            index=-2 if parts[-1].endswith('?') and len(parts)>2 else -1
+            if parts[index].endswith('?'):
+                continue
+            size=len(parts[index].split())
+            if count-size>=.94*budget:
+                choices.append((sum(len(t.split()) for t in parts),i,index,size))
+        if not choices:
+            break
+        _,i,index,size=max(choices)
+        lines[i].pop(index)
+        count-=size
+    return [(speaker,' '.join(parts)) for (speaker,_),parts in zip(block,lines)]
+
+
 def discussion(title, text, minutes, provider, cache, update):
     # First pass reads every source window in order. Then group notes into episode beats.
     windows = list(chunks(text, 7400 if provider=='ollama' else 10500))
@@ -144,21 +168,28 @@ def discussion(title, text, minutes, provider, cache, update):
             context['target_turns']=max(6,round(budget/20))
             system+=(' Alternate speaker A then B. Write exactly target_turns turns, about 20 words per '
                      'turn. Give each speaker complete sentences. Do not print speaker names within text.')
+        best=None
+        distance=float('inf')
         for attempt in range(2):
             result = chat(provider, system, json.dumps(context), cache)
             block = [(t['speaker'], t['text'].strip()) for t in result['turns']
                      if t.get('speaker') in ('A','B') and t.get('text','').strip()]
             wc = sum(len(s.split()) for _, s in block)
-            if .86*budget <= wc <= 1.14*budget and len({a for a,_ in block}) == 2:
-                break
+            if len({a for a,_ in block}) == 2:
+                fitted=fit_dialogue(block,budget)
+                delta=abs(sum(len(s.split()) for _,s in fitted)-budget)
+                if delta<distance:
+                    best,distance=fitted,delta
+                if distance<=.12*budget:
+                    break
             if provider=='ollama' and wc:
                 count=context['target_turns']
                 context['target_turns']=max(5,min(30,round(count*budget/wc)))
             context['revision'] = f'Last attempt was {wc} words. Rewrite using both hosts, close to {budget} words.'
-        if len({a for a,_ in block}) != 2:
+        if not best:
             raise ValueError('Incomplete two-host script. Check the model and retry.')
-        turns.extend(block)
-        previous = ' '.join(s for _,s in block[-2:])[-600:]
+        turns.extend(best)
+        previous = ' '.join(s for _,s in best[-2:])[-600:]
     return turns
 
 
