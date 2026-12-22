@@ -9,7 +9,7 @@
 <body>
 <header><nav>
   <a class="brand" href="/"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#b4f6c6"/><path d="M8 15v6m5-12v18m5-14v10m5-13v16m5-12v8" fill="none" stroke="#17221d" stroke-width="3" stroke-linecap="round"/></svg>NextBotics <span>Book Studio</span></a>
-  <div class="controls"><select id="library" aria-label="Open a saved project"><option value="">My projects</option></select><button id="new" type="button">+ New</button></div>
+  <div class="controls"><select id="library" aria-label="Open a saved project"><option value="">My projects</option></select><button hidden id="logout" type="button">Sign out</button><button id="new" type="button">+ New</button></div>
 </nav></header>
 <main>
 <div id="notice" role="alert" hidden></div>
@@ -75,6 +75,11 @@
         <h2>Script <small id="wordcount"></small></h2>
         <p class="hint" id="directions"></p>
         <textarea id="script" rows="15" spellcheck="false" aria-label="Editable script"></textarea>
+        <label>Video style<select id="style">
+          <option value="hosts">Animated presenters</option>
+          <option value="cover">Cover &amp; waveform</option>
+        </select></label>
+        <p class="hint" id="styleInfo"></p>
         <label class="toggle"><input type="checkbox" id="video"> Include YouTube video · 1280 × 720</label>
         <button class="primary" id="render">Record episode <span>→</span></button>
         <p class="hint">Video takes longer. You can add it later using the saved audio.</p>
@@ -85,7 +90,7 @@
       <section class="card" id="exports"><h2>Exports</h2>
         <p id="empty">Your audio, artwork, captions and video will appear here.</p>
         <img id="cover" hidden alt="Episode cover"><audio id="player" controls hidden></audio>
-        <div id="downloads"></div>
+        <video id="episodeVideo" controls playsinline hidden preload="metadata"></video><div id="downloads"></div>
       </section>
       <section id="clips" class="card" hidden>
         <h2>Social clips</h2><p>Vertical MP4 · 1080 × 1920 · embedded captions</p>
@@ -93,6 +98,7 @@
         <div class="controls"><label>Start in seconds<input type="number" id="offset" step="0.1" min="0" value="0"></label>
         <label>Length in seconds<input type="number" id="length" min="3" max="90" value="30"></label></div>
         <button class="subtle" id="mark">Use player position</button>
+        <label>Clip style<select id="clipStyle"><option value="hosts">Animated presenters</option><option value="cover">Cover &amp; waveform</option></select></label>
         <button id="clip" class="primary">Export clip <span>↗</span></button>
         <video id="reel" controls playsinline hidden></video>
       </section>

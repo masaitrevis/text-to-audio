@@ -5,6 +5,7 @@ import re
 import shutil
 import threading
 import uuid
+from typing import Literal
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -15,12 +16,13 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import books, writing, audio, media
+from .access import authorize
 
 ROOT = Path(os.getenv('STUDIO_DATA', 'projects')).resolve()
 ROOT.mkdir(parents=True, exist_ok=True)
 WEB = Path(__file__).parent/'web'
 app = FastAPI(title='NextBotics Book Studio', docs_url=None, redoc_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost','127.0.0.1','testserver'])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=[os.environ['STUDIO_HOST']] if os.getenv('STUDIO_HOST') else ['localhost','127.0.0.1','testserver'])
 app.mount('/web', StaticFiles(directory=WEB), name='web')
 pool = ThreadPoolExecutor(max_workers=1)
 lock = threading.RLock()
@@ -31,6 +33,11 @@ MODES = {'book','reading','ollama','openai'}
 
 @app.middleware('http')
 async def local_only(request: Request, call_next):
+    if os.getenv('STUDIO_HOST') and request.headers.get('host') != os.environ['STUDIO_HOST']:
+        return JSONResponse({'detail':'Invalid host.'},400)
+    response = await authorize(request,ROOT)
+    if response is not None:
+        return response
     if request.method not in ('GET','HEAD'):
         if request.headers.get('x-studio') != '1':
             return JSONResponse({'detail':'Use the local studio.'}, status_code=403)
@@ -99,7 +106,7 @@ def home():
 def info():
     keys = sorted(ROOT.glob('*/job.json'),key=lambda x:x.stat().st_mtime,reverse=True)
     return dict(voices=voices(), cloud=bool(os.getenv('OPENAI_API_KEY')),
-                projects=[dict(id=p.parent.name,title=read(p)['title']) for p in keys])
+                secured=bool(os.getenv('STUDIO_HOST')), projects=[dict(id=p.parent.name,title=read(p)['title']) for p in keys])
 
 
 @app.get('/api/voice/{voice}')
@@ -160,7 +167,7 @@ def create(title:str=Form(...,max_length=100), mode:str=Form(...),
 
 
 def outputs(root):
-    names = ['script.txt','episode.mp3','cover.png','episode.srt','timeline.json','episode.mp4']
+    names = ['script.txt','episode.mp3','cover.png','episode.srt','timeline.json','episode.mp4','episode-hosts.mp4','episode-hosts.srt']
     names += sorted(p.name for p in root.glob('clip-*') if p.suffix in ('.mp4','.srt') and '.tmp.' not in p.name)
     return [n for n in names if (root/n).exists()]
 
@@ -199,6 +206,7 @@ def retry(key:str):
 class Render(BaseModel):
     script: str = Field(min_length=1,max_length=7_000_000)
     video: bool = False
+    style: Literal["cover","hosts"] = "cover"
 
 
 @app.post('/api/projects/{key}/render')
@@ -224,12 +232,13 @@ def render(key:str, options:Render):
         media.cover(root,cfg)
         if options.video:
             update('Rendering widescreen video')
-            media.video(root,cfg,segments,check=check)
+            media.video(root,cfg,segments,check=check,style=options.style,update=update)
         return 'Recording ready. Play the episode or cut a clip.'
     return enqueue(root,task)
 
 
 class Cut(BaseModel):
+    style: Literal["cover","hosts"] = "cover"
     start: float = Field(ge=0,allow_inf_nan=False)
     length: float = Field(ge=3,le=90,allow_inf_nan=False)
 
@@ -239,7 +248,7 @@ def clip(key:str, cut:Cut):
     root = folder(key)
     def task(update,check):
         update('Rendering vertical clip')
-        output = media.video(root,read(root/'job.json'),read(root/'timeline.json'),cut.start,cut.length,check)
+        output = media.video(root,read(root/'job.json'),read(root/'timeline.json'),cut.start,cut.length,check,style=cut.style,update=update)
         return 'Ready: '+output
     return enqueue(root,task)
 

@@ -112,37 +112,43 @@ def captions(segments, start, stop, podcast=True):
     return ''.join(lines)
 
 
-def video(root, cfg, segments, start=0, length=None, check=None):
+def video(root, cfg, segments, start=0, length=None, check=None, style="cover", update=None):
     vertical = length is not None
     total = segments[-1]['end']
     if vertical and not (0 <= start < total and 3 <= length <= 90 and start+length <= total+.02):
         raise ValueError('Choose 3 to 90 seconds inside the recording.')
     length = length or total
     name = f'clip-{round(start*1000)}-{round(length*1000)}' if vertical else 'episode'
+    if style == 'hosts':
+        name += '-hosts'
     path = root/(name+'.mp4')
     if path.exists():
         return path.name
     save(root/(name+'.srt'), captions(segments,start,start+length,cfg['mode']!='book'))
-    bg = 'portrait.png' if vertical else 'wide.png'
-    backdrop(root,vertical).save(root/bg)
-    # ASS uses a 384x288 reference frame for style dimensions.
-    style = ('FontName=DejaVu Sans,PrimaryColour=&H00F1FAFF,Outline=0,Shadow=0,Bold=1,'
-             'Alignment=10,MarginV=0,'+
-             ('FontSize=36,MarginL=20,MarginR=20' if vertical else 'FontSize=38,MarginL=8,MarginR=8'))
-    # Render subtitles on a dedicated panel so they wrap within the safe area.
-    panel = '880x460' if vertical else '554x246'
-    pos = '100:1250' if vertical else '660:400'
-    wave = '640x146' if vertical else '480x114'
-    xy = '220:1040' if vertical else '700:255'
-    graph = (f'[1:a]aresample=48000,showwaves=s={wave}:mode=cline:rate=25:colors=0xa3f6d0:scale=lin[w];'
-             f'[0:v][w]overlay={xy}:shortest=1[art];'
-             f"color=c=0x11142b:s={panel}:r=25,subtitles={name}.srt:force_style='{style}'[words];"
-             f'[art][words]overlay={pos}:shortest=1,format=yuv420p[v]')
-    ff(root, '-loop','1','-framerate','25','-i',bg,'-ss',f'{start:.3f}','-t',f'{length:.3f}',
-       '-i','episode.mp3','-filter_complex_threads','2','-filter_complex',graph,'-map','[v]',
-       '-map','1:a','-c:v','libx264','-threads','4','-preset','veryfast','-tune','stillimage',
-       '-crf','20','-g','50','-c:a','aac','-b:a','160k','-ac','2','-ar','48000',
-       '-movflags','+faststart','-t',f'{length:.3f}',name+'.tmp.mp4',check=check)
+    if style == 'hosts':
+        from .presenters import render
+        render(root,cfg,segments,start,length,name,vertical,check,update)
+    else:
+        bg = 'portrait.png' if vertical else 'wide.png'
+        backdrop(root,vertical).save(root/bg)
+        # ASS uses a 384x288 reference frame for style dimensions.
+        style = ('FontName=DejaVu Sans,PrimaryColour=&H00F1FAFF,Outline=0,Shadow=0,Bold=1,'
+                 'Alignment=10,MarginV=0,'+
+                 ('FontSize=36,MarginL=20,MarginR=20' if vertical else 'FontSize=38,MarginL=8,MarginR=8'))
+        # Render subtitles on a dedicated panel so they wrap within the safe area.
+        panel = '880x460' if vertical else '554x246'
+        pos = '100:1250' if vertical else '660:400'
+        wave = '640x146' if vertical else '480x114'
+        xy = '220:1040' if vertical else '700:255'
+        graph = (f'[1:a]aresample=48000,showwaves=s={wave}:mode=cline:rate=25:colors=0xa3f6d0:scale=lin[w];'
+                 f'[0:v][w]overlay={xy}:shortest=1[art];'
+                 f"color=c=0x11142b:s={panel}:r=25,subtitles={name}.srt:force_style='{style}'[words];"
+                 f'[art][words]overlay={pos}:shortest=1,format=yuv420p[v]')
+        ff(root, '-loop','1','-framerate','25','-i',bg,'-ss',f'{start:.3f}','-t',f'{length:.3f}',
+           '-i','episode.mp3','-filter_complex_threads','2','-filter_complex',graph,'-map','[v]',
+           '-map','1:a','-c:v','libx264','-threads','4','-preset','veryfast','-tune','stillimage',
+           '-crf','20','-g','50','-c:a','aac','-b:a','160k','-ac','2','-ar','48000',
+           '-movflags','+faststart','-t',f'{length:.3f}',name+'.tmp.mp4',check=check)
     temp = root/(name+'.tmp.mp4')
     if abs(duration(temp)-length) > .25:
         raise RuntimeError('Unexpected video length.')

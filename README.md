@@ -32,12 +32,12 @@ For a quick test, open **Or paste text**, select **Try a sample passage** and cl
 | File | Contents |
 | --- | --- |
 | episode.mp3 | Mono 48 kHz, 128 kbps audio for manual upload to Spotify for Creators |
-| episode.mp4 | Optional 1280 × 720 H.264 video with AAC stereo, cover art, audio waveform and captions |
+| episode.mp4 | Optional 1280 × 720 H.264 video with AAC stereo, animated presenters or a cover and waveform, with captions |
 | clip-*.mp4 | 1080 × 1920 portrait videos for Shorts, Reels and TikTok |
 | cover.png | Square 1600 × 1600 episode art |
 | script.txt, timeline.json, *.srt | Script, speech timing and estimated captions |
 
-There is no automatic publishing. Videos use the cover as a visual backdrop with a moving waveform and captions. AI artwork is optional. The app does not create video avatars. Review rights and disclose synthetic speech before publishing. See [Spotify audio uploads](https://support.spotify.com/us/creators/article/publishing-audio-episodes/) and [YouTube encoding guidance](https://support.google.com/youtube/answer/1722171).
+There is no automatic publishing. Choose **Animated presenters** or **Cover & waveform** independently for the widescreen episode and vertical clips. Both styles retain captions. Widescreen discussions show both hosts, portrait cuts follow the current speaker, and full narrations feature a single host. AI artwork is optional. The animated option uses two original illustrated hosts with audio-driven mouth shapes, blinks and nods. This is stylised animation, with no face upload or external avatar service. Review rights and disclose synthetic speech before publishing. See [Spotify audio uploads](https://support.spotify.com/us/creators/article/publishing-audio-episodes/) and [YouTube encoding guidance](https://support.google.com/youtube/answer/1722171).
 
 ## Optional AI and voice services
 
@@ -54,7 +54,7 @@ OpenAI API usage is separately billed. Keep keys on the server. For Docker Deskt
 
 ## Storage and operation
 
-- This is a single-user, local application. Keep the port on loopback. No login, multi-user isolation or public upload protection is provided.
+- The default configuration is single-user and local. Keep the port on loopback. Only the dedicated VPS configuration enables owner sign-in. Do not expose the local port.
 - Docker saves books, drafts, generated media and speech caches in the recordings volume. Native Python uses the projects directory or `STUDIO_DATA`. These are private working files and should stay out of version control.
 - Run one worker. The queue handles one job at a time. Keep the server running. After a restart, open **My projects** and retry interrupted work. Completed speech chunks and AI notes are reused. A video interrupted mid-encode starts again. Stopping a job can wait for an in-progress model request.
 - Allow storage for WAV chunks, roughly 170 MB per hour of raw speech, plus exports. Long video renders can take considerable CPU time. Export audio first if resources are limited.
@@ -83,3 +83,11 @@ python tests/browser.py
 ```
 
 The offline tests render real audio and both video sizes and probe the resulting streams. Provider tests use mock responses and spend no API credits.
+
+## Private VPS mode
+
+Use compose.vps.yaml by itself behind an HTTPS reverse proxy. Do not combine it with the local Compose file. Set STUDIO_HOST to the bare DNS hostname, attach the proxy to a dedicated Docker network called nextbotics_book_studio and forward requests to nextbotics-book-studio:8080 preserving the Host header. Limit request bodies to 105 MB. No application port is published.
+
+Keep the checkout in a private parent directory. Before starting, put a random 24-byte or longer URL-safe setup secret in ../activation outside the checkout. The container user (UID 10001) needs read access. Keep this value private. The first sign-in requires the code and a new owner password of 12 or more characters. Once the password is set the setup code cannot grant access again. Sign in with only your password on other devices. Sessions expire after seven days or on restart. Use one worker and one replica.
+
+Keep the recordings volume backed up. It also holds the password verifier. The single-owner deployment limits CPU and memory, so long episodes may take time. Model endpoints and cloud keys are optional and must be connected explicitly. Never put credentials in the repository.

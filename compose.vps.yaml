@@ -1,0 +1,36 @@
+# Standalone deployment behind an HTTPS reverse proxy. Does not publish any ports.
+services:
+  studio:
+    build: .
+    restart: unless-stopped
+    init: true
+    cpus: 1.75
+    mem_limit: 1900m
+    pids_limit: 160
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      STUDIO_HOST: "${STUDIO_HOST:?Set the HTTPS hostname}"
+    volumes:
+      - recordings:/data
+      - ../activation:/run/secrets/activation:ro
+    networks:
+      private:
+        aliases: [nextbotics-book-studio]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; assert urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8080/',headers={'Host':os.environ['STUDIO_HOST']}),timeout=6).status==200"]
+      interval: 30s
+      timeout: 8s
+      retries: 4
+      start_period: 25s
+    logging:
+      options:
+        max-size: 5m
+        max-file: "3"
+networks:
+  private:
+    name: nextbotics_book_studio
+    external: true
+volumes:
+  recordings:

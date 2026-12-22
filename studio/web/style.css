@@ -32,7 +32,7 @@ summary,.subtle{color:var(--green);font-size:14px;font-weight:600;margin-top:14p
 .voice{align-items:flex-end;margin-bottom:12px}.voice label,.controls label{flex:1;margin:0}.voice button{height:45px}
 .primary{width:100%;padding:14px 19px;background:var(--green);color:white;border:0;font-size:16px}
 .primary:hover{background:#124932}.primary span{font-size:22px;line-height:1}
-.action,.toggle{margin:0 0 12px}.toggle input{width:auto;margin:0;accent-color:var(--green)}
+.action,.toggle{margin:14px 0}.toggle input{width:auto;margin:0;accent-color:var(--green)}
 #script{line-height:1.7;margin:14px 0;resize:vertical}
 #cover{display:block;width:min(100%,260px);margin:auto;border-radius:12px}
 audio,video,progress{margin-top:14px;width:100%;accent-color:var(--green)}
@@ -42,4 +42,4 @@ video{max-height:460px;background:#101324;border-radius:10px}
 #notice{margin-top:16px;background:#ffe5d6;padding:14px;border-radius:10px;color:#762d1f;overflow-wrap:anywhere}
 #delete{color:#943812}#suggestions{flex-wrap:wrap;margin:14px 0}#suggestions button{font-size:12px;padding:8px}
 #clip{margin-top:8px}#wordcount{font-size:12px;font-weight:500;margin-left:auto}
-@media(max-width:770px){#setup,.workspace{grid-template-columns:1fr}.record{display:none}.intro{padding:28px 0 24px}.card{padding:19px}.brand{font-size:17px}nav .controls{width:100%}nav select{max-width:none;flex:1}h2{font-size:18px}.voice button{padding:10px}}
+@media(max-width:770px){#setup,.workspace{grid-template-columns:1fr}.record{display:none}.intro{padding:28px 0 24px}.card{padding:19px}.brand{font-size:17px}nav .controls{width:100%;gap:6px}nav button{padding:10px 8px}nav .controls select{min-width:0}nav select{max-width:none;flex:1}h2{font-size:18px}.voice button{padding:10px}}

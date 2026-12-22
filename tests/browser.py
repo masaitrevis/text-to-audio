@@ -16,7 +16,7 @@ with sync_playwright() as p:
     page.locator('#video').check()
     page.locator('#render').click()
     page.locator('#clips').wait_for()
-    assert page.locator('#downloads a[download="episode.mp4"]').count()==1
+    assert page.locator('#downloads a[download="episode-hosts.mp4"]').count()==1
     page.set_viewport_size(dict(width=375,height=812))
     page.locator('#length').fill('3')
     page.locator('#clip').click()
