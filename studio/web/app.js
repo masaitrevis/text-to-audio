@@ -1,14 +1,31 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const show = (id, visible) => { $(id).hidden = !visible; };
-let id, timer, last, current, pending = false;
+let id, timer, last, current, pending = false, cast = {}, refreshTimer;
+const voiceName = v=>names[v]||v[3].toUpperCase()+v.slice(4)+' · '+(v[0]==='a'?'US':'UK');
+const face = (v,seat)=>'/api/presenter/'+v+'/'+seat;
+function previewCast(key){
+  const image=$(key+'Image'), v=$(key).value;
+  image.src=face(v,key.slice(-1));
+  image.alt=cast[v]+' presenter';
+}
+function drawCast(cfg){
+  $('cast').replaceChildren();
+  for(const seat of cfg.mode==='book'?['A']:['A','B']){
+    const v=cfg['voice'+seat], row=document.createElement('div');
+    const img=document.createElement('img');
+    img.src=face(v,seat);img.className='portrait';img.alt=cast[v]+' presenter';
+    row.append(img,voiceName(v));$('cast').append(row);
+  }
+  show('cast',$('style').value==='hosts');
+}
 const project = () => '/api/projects/' + id;
 const file = name => '/files/' + id + '/' + name;
 const names = {slt:'SLT · US',rms:'RMS · US',awb:'AWB · Scottish',kal16:'Kal · 16 kHz',kal:'Kal · 8 kHz'};
 const descriptions = {
   book:'Read the reviewed script in order at its natural length. No time limit.',
   reading:'Two voices alternate between passages selected across the book. No AI account needed.',
-  ollama:'A two-host discussion using your local Ollama model. Start Ollama before drafting.',
+  ollama:'A two-host discussion drafted on the studio server. Check details against the book before recording.',
   openai:'A two-host discussion. The book is sent to OpenAI for analysis and scripting. API charges apply.'
 };
 function notice(message=''){
@@ -40,12 +57,17 @@ async function library(){
   $('library').replaceChildren(new Option('My projects',''),...data.projects.map(p=>new Option(p.title,p.id)));
   $('library').value=id||'';
   $('cloud').disabled=$('aiArt').disabled=!data.cloud;
+  $('localAI').disabled=!data.localAI;
+  cast=data.presenters;
   if(!$('voiceA').options.length){
     for(const key of ['voiceA','voiceB','takeA','takeB']){
-      for(const v of data.voices) $(key).add(new Option(names[v]||v[3].toUpperCase()+v.slice(4)+' · '+(v[0]==='a'?'US':'UK')+' neural',v));
+      for(const v of data.voices) $(key).add(new Option(voiceName(v)+' · '+cast[v],v));
     }
     $('voiceB').selectedIndex=1;
     $('takeB').selectedIndex=1;
+    for(const key of ['voiceA','voiceB','takeA','takeB']){
+      $(key).onchange=()=>previewCast(key);previewCast(key);
+    }
     $('takeDelivery').replaceChildren(...Array.from($('delivery').options,o=>o.cloneNode(true)));
     for(const el of ['deliveryLabel','takeDeliveryLabel'])show(el,data.voices.includes('af_heart'));
   }
@@ -57,15 +79,62 @@ function count(){
 function clock(t){
   return [Math.floor(t/3600), Math.floor(t/60)%60, Math.floor(t)%60].map(x=>String(x).padStart(2,'0')).join(':');
 }
+function download(link,name){
+  link.href=file(name)+'?download=true';
+  link.download=name;
+}
+function clipNotes(){
+  const start=Number($('offset').value), seconds=Number($('length').value);
+  const max=Math.min(90,Math.floor((current.duration-start+.00001)*10)/10);
+  const valid=$('offset').value!=='' && start>=0 && seconds>=3 && seconds<=max;
+  $('clip').disabled=!valid;
+  $('length').max=Math.max(3,max);
+  $('clipInfo').textContent=!valid?(max<3 || start<0?'Choose a start with at least 3 seconds left.':'Choose 3–'+max+' seconds from this position.'):
+    clock(start)+' – '+clock(start+seconds)+(seconds<15?' · Shorts only. Spotify Clips require 15–90 seconds.':' · Spotify Clips and YouTube Shorts');
+}
+function publish(job){
+  $('primaryFiles').replaceChildren();
+  show('publish',job.files.includes('episode.mp3'));
+  show('longEpisode',job.duration>900);
+  const links=[['episode.mp3','Spotify audio'],['episode-hosts.mp4','Spotify & YouTube · presenters'],['episode.mp4','Spotify & YouTube · waveform'],['thumbnail.jpg','YouTube thumbnail']];
+  for(const [name,title] of links){
+    if(!job.files.includes(name))continue;
+    const a=document.createElement('a'), label=document.createElement('strong'), detail=document.createElement('small');
+    download(a,name);label.textContent=title;
+    const c=job.checks[name];
+    detail.textContent=c?(c.video?'Checked · MP4 · 1080p · H.264 + AAC':'Checked · MP3 · '+c.kbps+' kbps'):
+      name.endsWith('.jpg')?'JPG · 1280 × 720':'Earlier export · render again to update';
+    a.append(label,detail);$('primaryFiles').append(a);
+  }
+  clearTimeout(refreshTimer);
+  show('upgrade',!!job.upgrade);
+  if(job.upgrade){
+    $('upgrade').textContent='Updating saved video · '+job.upgrade.message+'. Earlier downloads remain available.';
+    refreshTimer=setTimeout(async()=>{
+      if(job.id!==id || pending || current.state==='busy')return;
+      try{
+        const latest=await api(project());
+        if(id!==job.id || latest.state==='busy')return;
+        if(!latest.upgrade || JSON.stringify(latest.checks)!==JSON.stringify(job.checks)){
+          if(last===$('script').value && $('player').paused && $('reel').paused && $('episodeVideo').paused)return poll();
+          $('upgrade').textContent='Updated files are available. Reopen the project when ready.';
+        }else publish(latest);
+      }catch(e){notice(e.message);}
+    },20000);
+  }
+}
 async function media(job){
+  publish(job);
   const available = n=>job.files.includes(n);
   const labels={'episode-hosts.mp4':'Animated studio · MP4','episode-hosts.srt':'Presenter captions · SRT','episode.mp3':'Podcast audio · MP3','cover.png':'Square cover · PNG','episode.mp4':'Widescreen video · MP4','script.txt':'Script · TXT','episode.srt':'Captions · SRT','timeline.json':'Speech timeline · JSON'};
   $('downloads').replaceChildren(...job.files.map(name=>{
     const a=document.createElement('a');
-    a.href=file(name); a.download=name;
-    a.textContent=labels[name] || name;
+    download(a,name);
+    const parts=name.match(/^clip-(\d+)-(\d+)(-hosts)?(\.original)?\.(mp4|srt)$/);
+    a.textContent=labels[name] || (parts?(parts[4]?'Original · ':'')+clock(parts[1]/1000)+' · '+(parts[2]/1000)+'s · '+(parts[3]?'Hosts':'Waveform')+' · '+parts[5].toUpperCase():name);
     return a;
   }));
+  $('assets').open=!job.duration;
   show('empty',!job.files.length);
   show('player',available('episode.mp3'));
   show('cover',available('cover.png'));
@@ -73,19 +142,25 @@ async function media(job){
   const episode = available('episode-hosts.mp4') && (!available('episode.mp4') || $('style').value==='hosts') ? 'episode-hosts.mp4' : 'episode.mp4';
   show('episodeVideo',available(episode));
   if(available(episode)) $('episodeVideo').src=file(episode);
-  const reel=job.files.find(x=>job.message.endsWith(x) && x.endsWith('.mp4')) ||
-    job.files.filter(x=>x.startsWith('clip-') && x.endsWith('.mp4')).pop();
+  const reel=job.files.find(x=>x.startsWith('clip-') && job.message.endsWith(x) && x.endsWith('.mp4')) ||
+    job.files.filter(x=>x.startsWith('clip-') && x.endsWith('.mp4') && !x.includes('.original.')).pop();
   show('reel',!!reel);
-  if(reel) $('reel').src=file(reel);
+  show('clipDownload',!!reel);show('clipCheck',!!reel);
+  if(reel){
+    $('reel').src=file(reel);
+    const report=job.checks[reel];
+    download($('clipDownload'),reel);
+    $('clipCheck').textContent=report?clock(+reel.split('-')[1]/1000)+' · '+report.duration.toFixed(1)+'s · '+(report.spotifyClip?'Spotify Clips and YouTube Shorts':'YouTube Shorts'):'Previous export · create the clip again to update it.';
+  }
   const canClip=available('cover.png')&&available('episode.mp3')&&job.duration>=3;
   show('clips',canClip);
   if(available('episode.mp3')) $('player').src=file('episode.mp3');
   if(!canClip) return;
   const turns=await api(file('timeline.json'));
   if(job.id!==id)return;
-  $('offset').max=Math.floor(job.duration-3);
+  $('offset').max=Math.floor((job.duration-3)*10)/10;
   $('length').value=Math.min(30,Math.floor(job.duration));
-  $('offset').value=0;
+  $('offset').value=0;clipNotes();
   $('suggestions').replaceChildren();
   const points = new Set();
   for(const f of [0,.33,.66]){
@@ -94,7 +169,7 @@ async function media(job){
     points.add(s.start);
     const b=document.createElement('button');
     b.textContent='▶ '+clock(s.start); b.title=s.text.slice(0,120);
-    b.onclick=()=>{$('offset').value=Math.floor(s.start*10)/10; $('player').currentTime=s.start; $('player').play().catch(e=>notice(e.message));};
+    b.onclick=()=>{$('offset').value=Math.floor(s.start*10)/10; clipNotes(); $('player').currentTime=s.start; $('player').play().catch(e=>notice(e.message));};
     $('suggestions').append(b);
   }
 }
@@ -123,6 +198,13 @@ async function poll(){
       $('takeRole').textContent=cfg.mode==='book'?'Narrator':'Host A';
       $('takeDelivery').value=cfg.mode==='book'?'story':'conversation';
       $('retake').open=false;
+      for(const seat of ['A','B']){
+        const key='take'+seat;
+        if(cast[cfg['voice'+seat]])$(key).value=cfg['voice'+seat];
+        previewCast(key);
+      }
+      if(job.files.includes('episode.mp4') && !job.files.includes('episode-hosts.mp4'))$('style').value='cover';
+      drawCast(cfg);
       $('directions').textContent=cfg.mode==='book'?'Check the first lines and page headers. Place the cursor where narration should begin, then choose Start at cursor.':'One turn per line, starting with A: or B:. Aim for about '+(155*cfg.minutes).toLocaleString()+' words. Check the discussion against the book.';
       $('video').checked=job.files.includes('episode.mp4')||job.files.includes('episode-hosts.mp4')||(!job.duration && cfg.mode!=='book');
       $('styleInfo').textContent=cfg.mode==='book'?'One illustrated narrator follows the audio.':'Both hosts appear in the wide shot. Portrait clips follow the speaker.';
@@ -133,7 +215,7 @@ async function poll(){
   }catch(e){notice(e.message);}
 }
 async function openProject(key){
-  clearTimeout(timer); notice(); id=key; current=null; last='';
+  clearTimeout(timer);clearTimeout(refreshTimer); notice(); id=key; current=null; last='';
   for(const el of ['preview','reel','player','episodeVideo']) { $(el).pause(); $(el).removeAttribute('src'); }
   show('start',!key); show('workspace',!!key);
   if(!key){location.href='/';return;}
@@ -201,7 +283,14 @@ $('render').onclick=()=>{
   if(current.duration && last!==$('script').value && !confirm('Changing the script replaces the previous recording and clips. Continue?'))return;
   action('/render',{script:$('script').value,video:$('video').checked,style:$('style').value});
 };
-$('mark').onclick=()=>{$('offset').value=Math.floor($('player').currentTime*10)/10;};
+$('style').onchange=()=>show('cast',$('style').value==='hosts');
+$('offset').oninput=$('length').oninput=clipNotes;
+$('mark').onclick=()=>{
+  $('offset').value=Math.floor($('player').currentTime*10)/10;
+  const remaining=Math.floor((current.duration-Number($('offset').value))*10)/10;
+  if(remaining>=3)$('length').value=Math.min(remaining,Number($('length').value));
+  clipNotes();
+};
 $('clip').onclick=()=>{
   const start=Number($('offset').value),length=Number($('length').value);
   if(start<0||length<3||length>90||start+length>current.duration+.01)return notice('Choose 3–90 seconds inside the recording.');

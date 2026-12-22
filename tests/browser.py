@@ -67,6 +67,9 @@ with sync_playwright() as p:
     page.on('pageerror',lambda exc: errors.append(str(exc)))
     page.goto('http://127.0.0.1:8080/')
     page.locator('#voiceA option').first.wait_for(state='attached')
+    page.locator('#voiceA').select_option('rms')
+    assert page.locator('#voiceAImage').get_attribute('alt')=='Male presenter'
+    assert page.locator('#voiceAImage').get_attribute('src')=='/api/presenter/rms/A'
     page.locator('#paste summary').click()
     page.locator('#sample').click()
     assert page.locator('#skipFront').is_checked()
@@ -79,14 +82,21 @@ with sync_playwright() as p:
     page.locator('#script').evaluate('(el)=>el.setSelectionRange(12,12)')
     page.locator('#trim').click()
     assert page.locator('#script').input_value()==text
+    assert page.locator('#cast img').get_attribute('alt')=='Male presenter'
     page.locator('#video').check()
     page.locator('#render').click()
     page.locator('#clips').wait_for()
     assert page.locator('#downloads a[download="episode-hosts.mp4"]').count()==1
     page.set_viewport_size(dict(width=375,height=812))
+    assert page.locator('#primaryFiles a').count()==3
     page.locator('#length').fill('3')
+    assert 'Shorts only' in page.locator('#clipInfo').inner_text()
     page.locator('#clip').click()
     page.locator('#reel').wait_for()
+    with page.expect_download() as d:
+        page.locator('#clipDownload').click()
+    assert d.value.suggested_filename=='clip-0-3000-hosts.mp4'
+    assert d.value.path().stat().st_size>1000
     assert page.evaluate('document.documentElement.scrollWidth <= 375')
     page.locator('#delete').click()
     page.locator('#setup').wait_for()
