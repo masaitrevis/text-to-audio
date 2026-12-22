@@ -16,8 +16,11 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=96m
+      # Phonemizer loads a per-voice copy of the eSpeak shared library here.
+      - /run/phonemizer:rw,exec,nosuid,nodev,size=24m,uid=10002,gid=10002,mode=0700
     environment:
       HOME: /tmp
+      TMPDIR: /run/phonemizer
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true

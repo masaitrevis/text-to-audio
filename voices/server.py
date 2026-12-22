@@ -76,4 +76,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     engine = load()
+    speak(engine, dict(input='Ready.', voice='af_heart'))
     HTTPServer(('0.0.0.0',8880),Handler).serve_forever()
